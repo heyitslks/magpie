@@ -54,6 +54,19 @@ test "a taken name stays as it is" {
     }
 }
 
+test "a path with a NUL byte is never cut short" {
+    provide { DiskTest } {
+        std.test.with_temp_dir("disk") { root =>
+            let from = within(root, "from")
+            let to = within(root, "to")
+            std.sys.write_text(from, "mine")?
+            assert (try core.Files.move_new("$from\0.txt", to)) == .Err(.Gone)
+            assert (try core.Files.move_new(from, "$to\0.txt")) == .Err(.Gone)
+            assert core.Files.list(root)?.entries == [core.Entry { name: "from", kind: .File }]
+        }?
+    }
+}
+
 @target(os: "macos", os: "linux")
 test "a link that leads nowhere holds its name too" {
     provide { DiskTest } {
