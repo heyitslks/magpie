@@ -1,0 +1,19 @@
+assets/magpie.svg
+  s_e3f46b175a1b11::t_9b2b3e532e8b4e 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "582bf480417b0a0672bd3f277fea03eb9e640bcfaf8653f6ce023c727c651a92",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
