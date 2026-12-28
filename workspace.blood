@@ -1,6 +1,6 @@
 /// magpie's packages. `core` decides everything and may use no capability of the machine; `app` is
-/// the program.
+/// the program; `tools` checks, packs and verifies.
 Workspace {
-    members: ["core", "app"]
+    members: ["core", "app", "tools"]
     toolchain: "0.0.25"
 }

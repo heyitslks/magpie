@@ -9,6 +9,15 @@ Lock {
       path: "pkg/abi"
     }
     LockedDep {
+      name: "binfmt"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.25"
+      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+      hash: "blake3:14b79d47e1cc72a5615e3597926c905ba2cde83cce0c6b20699019cdc99f1834"
+      path: "pkg/binfmt"
+    }
+    LockedDep {
       name: "color"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -31,6 +40,15 @@ Lock {
       commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
       hash: "blake3:476683addcae8391cecd627aca49806035c7c1797df3788368155657e2fed84f"
       path: "pkg/motion"
+    }
+    LockedDep {
+      name: "tar"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.25"
+      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+      hash: "blake3:0793dff2a856bc2dfbad3e01cb8819d193375964300d2e648b3b76d31800b588"
+      path: "pkg/tar"
     }
     LockedDep {
       name: "ui"
@@ -106,6 +124,15 @@ Lock {
       hash: "blake3:aba798d9b2015ce8b0b00bd7c4b261c4eb4dce4e5ebe5681493b44d6226e4b0a"
       path: "pkg/verify"
       test_only: true
+    }
+    LockedDep {
+      name: "zip"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.25"
+      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+      hash: "blake3:951c1133ef0bbb5eb0bc53469f510a1b6b005c0ef0e2cbe7f255a96318cc5caa"
+      path: "pkg/zip"
     }
   ]
 }

@@ -1,0 +1,120 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace tools
+
+@derive(Copy, Eq)
+enum System { Mac, Linux, Windows }
+
+struct Platform {
+    /// The name in the file names of a release.
+    name: str
+    system: System
+    target: str
+    /// The program that the build writes and an archive holds.
+    program: str
+}
+
+const PLATFORMS: [Platform; 4] = [
+    Platform { name: "darwin_arm64", system: .Mac, target: "macos-arm64", program: "Magpie.app/Contents/MacOS/magpie" },
+    Platform { name: "linux_amd64", system: .Linux, target: "x86_64-unknown-linux-gnu", program: "magpie" },
+    Platform { name: "linux_arm64", system: .Linux, target: "aarch64-unknown-linux-gnu", program: "magpie" },
+    Platform { name: "windows_amd64", system: .Windows, target: "x86_64-pc-windows-msvc", program: "magpie.exe" },
+]
+
+/// The oldest macOS that magpie runs on, as the README says. Blood builds the shaders of the window
+/// for it.
+priv const OLDEST_MACOS: str = "15.0"
+/// The oldest glibc that magpie runs on, as the README says. Ubuntu 24.04, which builds the Linux
+/// programs, has 2.39.
+priv const OLDEST_GLIBC: str = "2.38"
+
+/// What macOS and the archives know magpie by.
+priv const BUNDLE_ID: str = "io.github.heyitslks.magpie"
+
+/// Variables of the caller that say where the programs and the folders of the build are. Windows
+/// has names of its own for them. No other variable reaches the build, so none can change the
+/// binary.
+priv const PASSED: [str; 10] = [
+    "PATH", "HOME", "TMPDIR", "BLOOD_CC", "SystemRoot", "ProgramData", "USERPROFILE", "LOCALAPPDATA", "TEMP", "TMP",
+]
+
+priv fn named(platform: str) -> Platform fails { Stop } {
+    for p in PLATFORMS { if p.name == platform { return p.clone() } }
+    fail Stop { why: "$platform is not one of ${std.text.join([p.name.clone() for p in PLATFORMS], ", ")}" }
+}
+
+/// The version that the program prints, from app/version.blood.
+fn version_in(source: str) -> str fails { Stop } {
+    for line in lines(source) {
+        if line.starts_with("pub const VERSION: str = \"") { return std.text.split(line, "\"")[1].clone() }
+    }
+    fail Stop { why: "app/version.blood names no version" }
+}
+
+/// Builds magpie for one platform with the settings of a release, and writes it to `out`.
+fn build(platform: str, out: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let p = named(platform)?
+    let program = "$out/${p.program}"
+    let _ = run("mkdir", ["-p", if p.system is .Mac { "$out/Magpie.app/Contents/MacOS" } else { out.clone() }])?
+    if p.system is .Mac { bundle(out)? }
+    if p.system is .Windows && !read("app/package.blood")?.contains("icon: \"") {
+        fail Stop { why: "app/package.blood names no icon, so Windows would show magpie.exe without one" }
+    }
+    let command = std.sys.command("blood")
+    command.args = ["build", "app", "--release", "--target", p.target.clone(), "-o", program.clone()]
+    // Settings that change the binary. Without the first, Blood builds for the machines of recent
+    // years: for AVX2, and for ARMv8.2 on Linux.
+    let variables: Vec<str> = ["BLOOD_CPU=generic", "MACOSX_DEPLOYMENT_TARGET=$OLDEST_MACOS"]
+    for name in PASSED { if std.sys.Env.var_non_empty(name) is .Some(value) { variables.push("$name=$value") } }
+    command.env = .Some(variables)
+    match (try std.sys.Process.run_status(command)) {
+        .Ok(output) => if !(output.status is .Code { code: 0 }) {
+            fail Stop { why: "blood build: ${output.status}\n${output.stdout}${output.stderr}" }
+        },
+        .Err(e) => fail Stop { why: "cannot run blood: ${e.kind}" },
+    }
+    inspect(p, load(program)?)?
+    if p.system is .Mac { sign("$out/Magpie.app")? }
+    say("built $program for $platform")
+}
+
+/// Checks what the finished program takes from the system.
+fn inspect(p: Platform, program: [u8]) fails { Stop } {
+    let .Some(needs) = needs_of(program) else { fail Stop { why: "the program for ${p.name} cannot be read" } }
+    let found = unwanted(needs.functions)
+    if found.len() > 0 { fail Stop { why: "magpie calls ${std.text.join(found, ", ")}, and it must not" } }
+    let (system, oldest) = match p.system {
+        .Mac => ("macOS", OLDEST_MACOS),
+        .Linux => ("glibc", OLDEST_GLIBC),
+        .Windows => return,
+    }
+    if !(binfmt.compare_versions(needs.oldest, oldest) is .Some(.Less | .Equal)) {
+        fail Stop { why: "magpie needs $system ${needs.oldest}, and it must run on $oldest" }
+    }
+}
+
+/// The files of the bundle that this tool writes. The program and the signature come later.
+priv fn bundle(out: str) needs { std.sys.Fs, std.sys.Process } fails { Stop } {
+    let contents = "$out/Magpie.app/Contents"
+    let _ = run("mkdir", ["-p", "$contents/Resources"])?
+    let version = version_in(read("app/version.blood")?)?
+    save("$contents/Info.plist", property_list(read("assets/macos/Info.plist")?, version)?)?
+    for (name, path) in [("magpie.icns", "assets/magpie.icns"), ("LICENSE", "LICENSE"), ("THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES")] {
+        save("$contents/Resources/$name", load(path)?)?
+    }
+}
+
+fn property_list(template: str, version: str) -> str fails { Stop } {
+    let filled = template.replace("@VERSION@", version).replace("@OLDEST_MACOS@", OLDEST_MACOS).replace("@BUNDLE_ID@", BUNDLE_ID)
+    if filled.contains("@") { fail Stop { why: "assets/macos/Info.plist has a place that nothing fills" } }
+    filled
+}
+
+/// Signs the bundle without an identity, which costs nothing and tells macOS nothing about who made
+/// it. The signature covers every file of the bundle. The hardened runtime keeps other programs from
+/// loading code into magpie, which the user may have given access to protected folders.
+priv fn sign(app: str) needs { std.sys.Process } fails { Stop } {
+    let _ = run("codesign", ["--force", "--sign", "-", "--options", "runtime", "--timestamp=none", "--identifier", BUNDLE_ID.clone(), app.clone()])?
+    let _ = run("codesign", ["--verify", "--strict", "--deep", app.clone()])?
+}

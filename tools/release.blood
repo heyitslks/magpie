@@ -1,0 +1,114 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace tools
+
+/// The licenses of the code in a program ask that these files go with every copy.
+priv const DOCUMENTS: [str; 3] = ["LICENSE", "README.md", "THIRD_PARTY_NOTICES"]
+
+/// The files of the bundle for macOS. The signature covers all of them, so an archive holds these
+/// and no other.
+priv const BUNDLE: [str; 6] = [
+    "Contents/Info.plist", "Contents/MacOS/magpie", "Contents/Resources/LICENSE", "Contents/Resources/THIRD_PARTY_NOTICES",
+    "Contents/Resources/magpie.icns", "Contents/_CodeSignature/CodeResources",
+]
+
+/// A file of an archive, by its whole path there.
+struct Item { name: str, bytes: Vec<u8>, runs: bool = false }
+
+/// The number of a version such as `v0.4.0`, which the names of the release files hold.
+fn number_of(version: str) -> str fails { Stop } {
+    let number = version.strip_prefix("v") ?? version
+    let parts = std.text.split(number, ".")
+    let digits = std.bytes.of_str(number.replace(".", ""))
+    if parts.len() != 3 || parts.any({ part => part.len() == 0 }) || digits.view_of().any({ c => c < '0' || c > '9' }) {
+        fail Stop { why: "\"$version\" is not a version such as v0.4.0" }
+    }
+    number.clone()
+}
+
+/// Packs `binaries/<platform>` for every platform, and writes SHA256SUMS. The same binaries and
+/// commit always give the same bytes: the files are in a fixed order, belong to no one, and have
+/// the time of the commit in a tar archive and none in a zip archive.
+fn pack(version: str, binaries: str, out: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let number = number_of(version)?
+    let time = std.num.parse_i64(run("git", ["log", "-1", "--format=%ct"])?.trim()) ?? fail Stop { why: "the commit has no time" }
+    let _ = run("mkdir", ["-p", out.clone()])?
+    let sums = ""
+    for p in PLATFORMS {
+        let folder = "magpie_${number}_${p.name}"
+        // An artifact of GitHub Actions loses which files are programs, so nothing is read from the
+        // file system but the bytes.
+        let program = load("$binaries/${p.name}/${p.program}")?
+        inspect(p, program)?
+        let (name, bytes) = match p.system {
+            .Mac => {
+                let items = [Item { name: "Magpie.app/$path", bytes: load("$binaries/${p.name}/Magpie.app/$path")?, runs: path == "Contents/MacOS/magpie" } for path in BUNDLE]
+                ("$folder.zip", zipped(items)?)
+            },
+            .Windows => ("$folder.zip", zipped(with_documents(folder, [Item { name: "$folder/magpie.exe", bytes: move program, runs: true }])?)?),
+            .Linux => {
+                let items = with_documents(folder, [
+                    Item { name: "$folder/magpie", bytes: move program, runs: true },
+                    Item { name: "$folder/install.sh", bytes: load("assets/linux/install.sh")?, runs: true },
+                    Item { name: "$folder/magpie.desktop", bytes: load("assets/linux/magpie.desktop")? },
+                    Item { name: "$folder/magpie.png", bytes: load("assets/magpie.png")? },
+                ])?
+                ("$folder.tar.gz", tarred(folder, items, time)?)
+            },
+        }
+        save("$out/$name", bytes)?
+        sums.push("${hash_of(bytes)}  $name\n")
+        say("packed $name")
+    }
+    save("$out/SHA256SUMS", sums)?
+}
+
+priv fn with_documents(folder: str, move items: Vec<Item>) -> Vec<Item> needs { std.sys.Fs } fails { Stop } {
+    for path in DOCUMENTS { items.push(Item { name: "$folder/$path", bytes: load(path)? }) }
+    items.sort_by { a, b => std.text.cmp(a.name, b.name) }
+    items
+}
+
+fn tarred(folder: str, items: Vec<Item>, time: i64) -> Vec<u8> fails { Stop } {
+    let made = try {
+        let archive: Vec<u8> = []
+        let w = tar.Writer.for_format(.Ustar, tar.Options.standard())
+        w.write_entry(tar.Header { path: "$folder/", kind: .Directory, mode: 0o755, mtime: time }, b"", mut archive)?
+        for item in items {
+            let header = tar.Header {
+                path: item.name.clone(),
+                size: item.bytes.len(),
+                mode: if item.runs { 0o755 } else { 0o644 },
+                mtime: time,
+            }
+            w.write_entry(header, item.bytes, mut archive)?
+        }
+        tar.Writer.finish(move w, mut archive)?
+        archive
+    }
+    match made {
+        .Ok(archive) => std.compress.gzip.compress_level(archive, 9),
+        .Err(e) => fail Stop { why: "cannot pack $folder: $e" },
+    }
+}
+
+/// Without the mode of Unix in the archive, macOS would unpack a program that does not run.
+fn zipped(items: Vec<Item>) -> Vec<u8> fails { Stop } {
+    let made = try {
+        let plain = zip.Archive.new()
+        for item in items { plain.put(item.name, item.bytes, .Deflated)? }
+        let entries = zip.Archive.into_entries(move plain)
+        let archive = zip.Archive.new()
+        for i in 0..entries.len() {
+            let mode: u32 = if items[i].runs { 0o100755 } else { 0o100644 }
+            // The high byte 3 says that the attributes are those of Unix.
+            archive.put_entry(zip.Entry { version_made_by: 3 << 8 | 20, external_attrs: mode << 16, ..entries[i].clone() })?
+        }
+        archive.to_bytes()
+    }
+    match made {
+        .Ok(archive) => archive,
+        .Err(e) => fail Stop { why: "cannot pack the zip archive: $e" },
+    }
+}

@@ -1,0 +1,77 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace tools
+
+/// A mistake in one line of `core`, what goes wrong with it, and the test that must notice.
+struct Mistake { what: str, noticed_by: str, file: str, right: str, wrong: str }
+
+/// How many copies of `core` are tested at a time. Each run uses several cores.
+priv const LANES: u64 = 4
+
+/// Plants the mistakes in copies of the packages, one at a time, and checks that the
+/// test it names fails for every one. The files of the repository stay as they are.
+fn mistakes() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Stop } {
+    let all = planted()
+    if all.len() == 0 { fail Stop { why: "tools/mistakes.blood plants no mistake yet, so nothing shows that the tests of core notice one" } }
+    let results = in_folder { folder =>
+        std.tasks.par_map_dynamic([i for i in 0..LANES], 1) { lane => (try test_lane(all, lane, "$folder/$lane")) }
+    }?
+    let unnoticed: Vec<str> = []
+    for result in results {
+        match result {
+            .Ok(found) => for what in found { unnoticed.push(what.clone()) },
+            .Err(e) => unnoticed.push(e.why.clone()),
+        }
+    }
+    if unnoticed.len() > 0 { fail Stop { why: std.text.join(unnoticed, "\n") } }
+    say("the tests of core notice all ${all.len()} mistakes")
+}
+
+/// Tests every `LANES`th mistake from `lane` on in a copy of its own, and gives those that were not
+/// noticed. All tests must pass before the first mistake, or a failure would say nothing about it.
+priv fn test_lane(all: Vec<Mistake>, lane: u64, copy: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
+    let _ = run("mkdir", ["-p", copy.clone()])?
+    let _ = run("cp", ["-R", "core", "app", "fuzz", "tools", "workspace.blood", "package.lock", copy.clone()])?
+    if lane == 0 && !passes(copy, [])? { fail Stop { why: "the tests of core fail without a mistake" } }
+    let unnoticed: Vec<str> = []
+    for i in 0..all.len() {
+        if i % LANES != lane { continue }
+        let m = all[i]
+        let path = "$copy/core/${m.file}"
+        let text = read(path)?
+        if std.text.split(text, m.right).len() != 2 { fail Stop { why: "${m.what}: core/${m.file} does not hold this once: ${m.right}" } }
+        save(path, text.replace(m.right, m.wrong))?
+        if passes(copy, ["-k", m.noticed_by.clone()])? { unnoticed.push("${m.what}: not noticed by the test \"${m.noticed_by}\"") } else { say("noticed: ${m.what}") }
+        save(path, text)?
+    }
+    unnoticed
+}
+
+/// Whether the picked tests of `core` in a folder pass.
+priv fn passes(folder: str, picked: Vec<str>) -> bool needs { std.sys.Process } fails { Stop } {
+    // Several of these run at once, so on a small machine a test needs longer than usual. Without
+    // `--db`, Blood would keep a store for every copy in the user's cache and never delete it.
+    let args: Vec<str> = ["test", "core", "--timeout", "300", "--db", "$folder.store"]
+    for arg in picked { args.push(arg.clone()) }
+    let output = attempt("blood", args, folder)?
+    let said = "${output.stdout}${output.stderr}"
+    if output.status is .Code { code: 0 } && !said.contains(" picked=0 ") { return true }
+    // Code that does not compile, a name that no test has and a test that ran out of time are no
+    // sign that a test noticed anything.
+    if !said.contains("  rerun: blood test '") || said.contains("case timed out") { fail Stop { why: "the tests of core did not run\n$said" } }
+    false
+}
+
+/// One mistake for each promise that the tests of `core` keep. Each looks like this:
+///
+///     Mistake {
+///         what: "a file without an extension stays where it is",
+///         noticed_by: "every file goes into the folder of its extension",
+///         file: "sort.blood",
+///         right: "?? \"other\"",
+///         wrong: "?? \"\"",
+///     },
+///
+/// `right` must be in the file exactly once, and `noticed_by` is the title of a test.
+priv fn planted() -> Vec<Mistake> { [] }

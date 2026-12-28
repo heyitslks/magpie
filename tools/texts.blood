@@ -1,0 +1,68 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace tools
+
+priv const NOTICES: str = "THIRD_PARTY_NOTICES"
+
+priv const PREAMBLE: str = """
+    Third-party notices for magpie
+
+    magpie's programs contain parts of Blood's standard library, runtime and
+    packages. The programs for Linux also contain wgpu-native, the Rust crates that
+    it is made of, and parts of Rust's standard library. Their licenses require that
+    their copyright notices and license texts go with every copy. Blood's own
+    notices also name parts of Blood that are not in magpie.
+
+    magpie uses other libraries of the system that it runs on, such as FreeType on
+    Linux. They are not in magpie's archives.
+
+    This file is generated. After a change of the version of Blood, run
+
+        blood run tools -- texts
+
+    and after a change of the version of wgpu-native, run this first:
+
+        blood run tools -- crates
+    """
+
+/// Writes the notices from the license files, or checks that they are current.
+fn texts(check: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Stop } {
+    let notices = notices()?
+    if !check {
+        save(NOTICES, notices)?
+        say("wrote $NOTICES")
+    } else if read(NOTICES)? != notices {
+        fail Stop { why: "$NOTICES is out of date. Run: blood run tools -- texts" }
+    }
+}
+
+priv fn notices() -> str needs { std.sys.Fs, std.sys.Env } fails { Stop } {
+    let version = toolchain(read("workspace.blood")?)?
+    let wgpu = pinned_wgpu(read(ACTION)?)?
+    if rust_code(read(CRATES)?)?.wgpu != wgpu {
+        fail Stop { why: "$CRATES is not about wgpu-native $wgpu, which $ACTION installs. Run: blood run tools -- crates" }
+    }
+    let home = std.sys.Env.var("BLOOD_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.blood"
+    let folder = "$home/toolchains/v$version"
+    let out = PREAMBLE.clone()
+    for file in ["LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"] {
+        out.push(titled("Blood $version, $file", read("$folder/$file")?))
+    }
+    "$out${read(CRATE_NOTICES)?}"
+}
+
+/// A text with its title above it.
+fn titled(title: str, text: str) -> str {
+    let rule = "-".repeat(80)
+    "\n$rule\n$title\n$rule\n\n${text.trim_end()}\n"
+}
+
+/// The version of Blood that the workspace file names.
+fn toolchain(workspace: str) -> str fails { Stop } {
+    for line in lines(workspace) {
+        let field = line.trim()
+        if field.starts_with("toolchain: \"") { return std.text.split(field, "\"")[1].clone() }
+    }
+    fail Stop { why: "workspace.blood names no toolchain" }
+}

@@ -1,0 +1,102 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace tools
+
+/// What a program takes from the system that it runs on.
+struct Needs {
+    /// The names of the functions and Objective-C classes. A method of Objective-C is `.<name>`.
+    functions: Vec<str>
+    /// The oldest system: a version of macOS or of glibc, and nothing for Windows.
+    oldest: str = ""
+}
+
+/// Functions that magpie has no use for, because it opens no connection, starts no program and
+/// never writes over a file. The compiler proves the first two from `caps` in app/package.blood,
+/// but for the C code of the window it takes the word of its authors. This looks at the result.
+///
+/// On Windows this says less about connections. Blood's runtime waits for events with the socket
+/// functions of Windows, so they are in every program.
+priv const UNWANTED: [str; 44] = [
+    // A connection.
+    "socket", "connect", "bind", "listen", "accept", "accept4", "getaddrinfo", "sendto", "recvfrom", "WSAConnect",
+    "GetAddrInfoW", "InternetOpenA", "InternetOpenW", "WinHttpOpen", "URLDownloadToFileW", "OBJC_CLASS_$$_NSURLSession",
+    "OBJC_CLASS_$$_NSURLConnection",
+    // Another program.
+    "fork", "vfork", "execl", "execlp", "execle", "execv", "execve", "execvp", "execvpe", "execveat", "posix_spawn",
+    "posix_spawnp", "system", "popen", "CreateProcessA", "CreateProcessW", "CreateProcessAsUserW", "ShellExecuteA",
+    "ShellExecuteW", "ShellExecuteExW", "WinExec", "OBJC_CLASS_$$_NSTask",
+    // A move that replaces what has the new name.
+    "rename", "renameat", "ReplaceFileW", "CopyFileW", "CopyFileExW",
+]
+
+/// How the methods of NSWorkspace start that open a file, an address or a program. The window asks
+/// NSWorkspace for icons, so the class itself is not unwanted.
+priv const UNWANTED_METHODS: [str; 4] = [".openURL", ".openFile", ".openApplicationAtURL", ".launchApp"]
+
+/// The functions among `functions` that magpie must not call.
+fn unwanted(functions: Vec<str>) -> Vec<str> {
+    [f.clone() for f in functions if UNWANTED.any({ name => f == name }) || UNWANTED_METHODS.any({ start => f.starts_with(start) })]
+}
+
+/// Reads a program for macOS, Linux or Windows. `None` means that it is none of them, or damaged.
+fn needs_of(bytes: [u8]) -> Option<Needs> {
+    if binfmt.parse_elf64(bytes) is .Some(file) { return elf_needs(bytes, file) }
+    if binfmt.parse_macho64(bytes) is .Some(file) { return macho_needs(bytes, file) }
+    let .Some(file) = binfmt.parse_pe(bytes) else { return .None }
+    let functions: Vec<str> = []
+    for library in binfmt.parse_imports(bytes, file) {
+        for name in library.functions { functions.push(name.clone()) }
+    }
+    if functions.len() == 0 { .None } else { .Some(Needs { functions }) }
+}
+
+priv fn elf_needs(bytes: [u8], file: binfmt.Elf64File) -> Option<Needs> {
+    let symbols = binfmt.section_bytes(bytes, file, binfmt.find_section(bytes, file, ".dynsym")?)?
+    let names = binfmt.section_bytes(bytes, file, binfmt.find_section(bytes, file, ".dynstr")?)?
+    let functions: Vec<str> = []
+    // Each symbol has 24 bytes. The first four say where its name is, and the section at 6 is 0
+    // for a symbol of another file. The first symbol is empty.
+    for i in 1..symbols.len() / 24 {
+        if symbols[24 * i + 6] == 0 && symbols[24 * i + 7] == 0 { functions.push(name_at(names, number_at(symbols, 24 * i))?) }
+    }
+    .Some(Needs { functions, oldest: binfmt.glibc_needs(bytes, file)?.max })
+}
+
+priv fn macho_needs(bytes: [u8], file: binfmt.Mach64File) -> Option<Needs> {
+    let table = file.symtab?
+    let (at, count) = (table.symoff.to_u64(), table.nsyms.to_u64())
+    let names_end = table.stroff.to_u64() + table.strsize.to_u64()
+    if at + 16 * count > bytes.len() || names_end > bytes.len() { return .None }
+    let names = bytes[table.stroff.to_u64()..names_end]
+    let functions: Vec<str> = []
+    // Each symbol has 16 bytes, and the kind at 4 is 1 for a symbol of another file. C puts a line
+    // before every name.
+    for i in 0..count {
+        if bytes[at + 16 * i + 4] == 1 {
+            let name = name_at(names, number_at(bytes, at + 16 * i))?
+            functions.push((name.strip_prefix("_") ?? name).clone())
+        }
+    }
+    for section in file.sections {
+        if binfmt.macho_name(section.sectname) != "__objc_methname" { continue }
+        let at = section.offset.to_u64()
+        if at + section.size > bytes.len() { return .None }
+        let .Ok(methods) = (try std.bytes.to_str(bytes[at..at + section.size])) else { return .None }
+        for method in std.text.split(methods, "\0") { if method.len() > 0 { functions.push(".$method") } }
+    }
+    let oldest = file.build?.minos
+    .Some(Needs { functions, oldest: "${oldest >> 16}.${(oldest >> 8) & 255}" })
+}
+
+priv fn number_at(b: [u8], at: u64) -> u64 {
+    b[at].to_u64() | b[at + 1].to_u64() << 8 | b[at + 2].to_u64() << 16 | b[at + 3].to_u64() << 24
+}
+
+priv fn name_at(names: [u8], at: u64) -> Option<str> {
+    if at >= names.len() { return .None }
+    match (try std.bytes.to_str(names[at..std.bytes.find_byte(names, at, names.len(), 0)])) {
+        .Ok(name) => .Some(name),
+        .Err(_) => .None,
+    }
+}
