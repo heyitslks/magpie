@@ -10,7 +10,10 @@ magpie sorts a messy folder. You choose the folder, and magpie shows how many fi
 magpie is a small desktop program for macOS, Windows and Linux. It does not use the network.
 
 <p align="center">
-	<img alt="The preview in magpie's window. Each new subfolder has a bar and the number of files that will go into it. Below are the buttons Undo and Sort." src="docs/screenshot.png">
+	<picture>
+		<source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+		<img width="400" alt="The preview in magpie's window. Each new subfolder has a bar and the number of files that will go into it. Below are the buttons Undo and Sort." src="docs/screenshot.png">
+	</picture>
 </p>
 
 ## Sort a folder
