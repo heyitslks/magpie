@@ -1,0 +1,24 @@
+.github/actions/blood/action.yml
+  h_5ce0a02f0d777d 1-75
+.github/workflows/probe.yml
+  h_5ce0a02f0d777d 1-27
+app/main.blood
+  h_5ce0a02f0d777d 1-49
+app/package.blood
+  h_5ce0a02f0d777d 1-12
+package.lock
+  h_5ce0a02f0d777d 1-111
+workspace.blood
+  h_5ce0a02f0d777d 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5c711f5549c0b8441c2dc60c2f481cb3e6a0610f2ac65c16549d55ee3e1033af",
+  "prompts": {},
+  "humans": {
+    "h_5ce0a02f0d777d": {
+      "author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
