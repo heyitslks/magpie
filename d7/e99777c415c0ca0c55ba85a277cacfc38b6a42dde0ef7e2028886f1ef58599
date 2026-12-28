@@ -1,0 +1,25 @@
+app/disk_tests.blood
+  s_e3f46b175a1b11::t_4d898743bca675 1-301
+app/disk_windows.blood
+  s_e3f46b175a1b11::t_3e706f9a646258 1-125
+app/disk.blood
+  s_e3f46b175a1b11::t_96001c63c4bcf4 1-151
+app/package.blood
+  s_e3f46b175a1b11::t_75f17778dc89a6 6,13-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d7e99777c415c0ca0c55ba85a277cacfc38b6a42dde0ef7e2028886f1ef58599",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
