@@ -1,0 +1,29 @@
+CODE_OF_CONDUCT.md
+  s_e3f46b175a1b11::t_5c5fcce86eeed0 1-84
+CONTRIBUTING.md
+  s_e3f46b175a1b11::t_c399f464f25727 1-192
+GOVERNANCE.md
+  s_e3f46b175a1b11::t_c2dda7f30baf8a 1-46
+README.md
+  s_e3f46b175a1b11::t_883172125902ba 1-256
+ROADMAP.md
+  s_e3f46b175a1b11::t_933ea55526d901 1-27
+SECURITY.md
+  s_e3f46b175a1b11::t_8068257c0ae32b 1-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "51fae25eed89c2a6cd9de6b74fc96f6ea2ca13bb60aea11578087b68e4f9008e",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
