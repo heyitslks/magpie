@@ -14,7 +14,7 @@ test "a run moves each file into its folder, and an undo restores everything" {
     let before = w.tree()
     assert sorted(mut w)? == Report { moved: 4 }
     assert w.paths() == ["in", "jpg", "jpg/b.jpg", "other", "other/README", "png", "png/a.png", "png/c.png", "png/old.png"]
-    assert w.last_run()? == .Some(LastRun { root: "/home/ada/in", files: 4, at: 1_700_000_000 })
+    assert w.last_run()? == .Some(LastRun { root: w.root(), files: 4, at: 1_700_000_000 })
     assert w.undo()? == Report { moved: 4 }
     assert w.tree() == before
     assert w.log is .None && w.last_run()? is .None
@@ -266,12 +266,14 @@ test "an undo without its drive changes nothing and says why" {
 test "names with line breaks, quotes and any other character survive the log" {
     let w = World.on(Manners {})
     let names = ["a\nb.png", "a\r\n.png", "\"}\n{\"failed\".png", "a\u{2028}b.png", "a\u{85}.png", "\u{1f426}.png", "ä\\u000a.png", "a\u{0}".replace("\u{0}", "\u{1}")]
+    // Windows takes a backslash for the end of a folder, so it has no file with one in its name.
+    let names: Vec<str> = [name.clone() for name in names if is_inside(w.root(), name)]
     for name in names { let _ = w.add(.Some(0), name, .File) }
     let before = w.tree()
     let p = w.plan(false)?
-    assert w.sort(p)? == Report { moved: 8 }
+    assert w.sort(p)? == Report { moved: names.len() }
     assert !w.unsafe_line
-    assert w.undo()? == Report { moved: 8 }
+    assert w.undo()? == Report { moved: names.len() }
     assert w.tree() == before
 }
 

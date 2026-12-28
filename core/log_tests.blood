@@ -12,13 +12,17 @@ priv fn after_a_run() -> World fails { Refused, LogFailed } {
     w
 }
 
-priv const RUN: str = "{\"run\":{\"version\":1,\"root\":\"/home/ada/in\",\"at\":1700000000}}\n"
+/// The folder of a run as the log spells it.
+priv fn logged_root() -> str { World.on(Manners {}).root().replace("\\", "\\\\") }
+
+priv fn run_line() -> str { "{\"run\":{\"version\":1,\"root\":\"${logged_root()}\",\"at\":1700000000}}\n" }
+
 priv const MOVE: str = "{\"move\":{\"from\":\"a.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n"
 
 test "the lines of a run and of an undo" {
     let w = after_a_run()?
     let lines = std.text.split(w.log ?? "", "\n")
-    assert lines[0] == "{\"run\":{\"version\":1,\"root\":\"/home/ada/in\",\"at\":1700000000}}"
+    assert "${lines[0]}\n" == run_line()
     assert lines[1] == "{\"make\":{\"folder\":\"png\"}}"
     assert lines[2] == "{\"move\":{\"from\":\"\\u00e4.png\",\"to\":\"png/\\u00e4.png\",\"low\":2,\"high\":0}}"
     assert lines[3] == "{\"move\":{\"from\":\"in/b.png\",\"to\":\"png/b.png\",\"low\":4,\"high\":0}}"
@@ -59,27 +63,28 @@ test "a log that is cut off anywhere still undoes the operations that it holds" 
 }
 
 test "a log that magpie did not write moves nothing" {
+    let (root, run) = (logged_root(), run_line())
     for bad in [
         // Not a log, and a log of another format or root.
         "hello\nworld\n", "[]\n", "{}\n", MOVE, "\"failed\"\n",
-        "{\"run\":{\"version\":2,\"root\":\"/home/ada/in\",\"at\":0}}\n$MOVE", "{\"run\":{\"version\":1,\"root\":\"in\",\"at\":0}}\n$MOVE",
-        "{\"run\":{\"version\":1,\"root\":\"\",\"at\":0}}\n$MOVE", "{\"run\":{\"version\":1,\"root\":\"/home/ada/in\",\"at\":0,\"x\":1}}\n$MOVE",
+        "{\"run\":{\"version\":2,\"root\":\"$root\",\"at\":0}}\n$MOVE", "{\"run\":{\"version\":1,\"root\":\"in\",\"at\":0}}\n$MOVE",
+        "{\"run\":{\"version\":1,\"root\":\"\",\"at\":0}}\n$MOVE", "{\"run\":{\"version\":1,\"root\":\"$root\",\"at\":0,\"x\":1}}\n$MOVE",
         // A damaged line before others.
-        "$RUN{\"move\":{\"from\"\n$MOVE", "$RUN$MOVE{\"what\":1}\n", "$RUN$RUN$MOVE", "$RUN\"failed\"\n$MOVE", "$RUN$MOVE\"failed\"\n\"failed\"\n",
+        "$run{\"move\":{\"from\"\n$MOVE", "$run$MOVE{\"what\":1}\n", "$run$run$MOVE", "$run\"failed\"\n$MOVE", "$run$MOVE\"failed\"\n\"failed\"\n",
         // Paths that lead out of the root, or that no program would write.
-        "$RUN{\"move\":{\"from\":\"../a.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n",
-        "$RUN{\"move\":{\"from\":\"a.png\",\"to\":\"/etc/hosts\",\"low\":2,\"high\":0}}\n",
-        "$RUN{\"move\":{\"from\":\"in/../../a.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n",
-        "$RUN{\"move\":{\"from\":\"a.png\",\"to\":\"png//a.png\",\"low\":2,\"high\":0}}\n",
-        "$RUN{\"move\":{\"from\":\"\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n", "$RUN{\"make\":{\"folder\":\"in/png\"}}\n",
-        "$RUN{\"move\":{\"from\":\"a\\u0000.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n", "$RUN{\"make\":{\"folder\":\"..\"}}\n",
+        "$run{\"move\":{\"from\":\"../a.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n",
+        "$run{\"move\":{\"from\":\"a.png\",\"to\":\"/etc/hosts\",\"low\":2,\"high\":0}}\n",
+        "$run{\"move\":{\"from\":\"in/../../a.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n",
+        "$run{\"move\":{\"from\":\"a.png\",\"to\":\"png//a.png\",\"low\":2,\"high\":0}}\n",
+        "$run{\"move\":{\"from\":\"\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n", "$run{\"make\":{\"folder\":\"in/png\"}}\n",
+        "$run{\"move\":{\"from\":\"a\\u0000.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n", "$run{\"make\":{\"folder\":\"..\"}}\n",
         // Steps that are not there, or that are done already.
-        "$RUN$MOVE{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":1,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
-        "$RUN$MOVE{\"undo\":{\"happened\":false}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
-        "$RUN{\"make\":{\"folder\":\"png\"}}\n{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
-        "$RUN$MOVE{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n", "$RUN$MOVE{\"undo\":{\"happened\":true}}\n$MOVE",
-        "$RUN\"done\"\n$MOVE", "$RUN$MOVE\"done\"\n\"done\"\n",
-        "$RUN$MOVE{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
+        "$run$MOVE{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":1,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
+        "$run$MOVE{\"undo\":{\"happened\":false}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
+        "$run{\"make\":{\"folder\":\"png\"}}\n{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
+        "$run$MOVE{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n", "$run$MOVE{\"undo\":{\"happened\":true}}\n$MOVE",
+        "$run\"done\"\n$MOVE", "$run$MOVE\"done\"\n\"done\"\n",
+        "$run$MOVE{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
     ] {
         let w = World.on(Manners {}).with(["png/a.png", "a", "in/b.png"])
         let before = w.tree()
@@ -96,8 +101,10 @@ test "a path that leaves the root only on Windows is damage there and a name els
         let w = World.on(Manners { cased: false, windows: true }).with(["png/a.png"])
         w.log = .Some("{\"run\":{\"version\":1,\"root\":\"C:\\\\Users\\\\ada\\\\In\",\"at\":0}}\n$line")
         std.test.assert_eq(path, (try w.undo()) is .Err(LogFailed { why: .Other(0) }), true)
+        // There is no elsewhere for a program on Windows.
+        if windows("/") { continue }
         let w = World.on(Manners {}).with(["png/a.png"])
-        w.log = .Some("$RUN$line")
+        w.log = .Some("${run_line()}$line")
         std.test.assert_eq(path, w.undo()?, Report { moved: 1 })
     }
 }

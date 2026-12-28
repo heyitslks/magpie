@@ -115,28 +115,37 @@ test "a run switches everything off but Stop" {
     assert !said.contains("Undo, button")
 }
 
-test "the footer of every phase" {
+test "the footer before there is a plan" {
     check_footer("start-no-log", ["The last run can't be undone, text", "Its log can't be read: the system does not allow it, text", "Undo, button, dimmed"])?
     check_footer("start-damaged", ["The last run can't be undone, text", "Its log can't be read: it holds something that magpie did not write, text", "Undo, button, dimmed"])?
     check_footer("start-folders", ["Last run: only new folders in Downloads, text", "Today at 14:32, text", "Undo, button"])?
     check_footer("looking", ["Looking through Downloads, text", "1,204 files so far, text", "Undo, button, dimmed", "Sort, button, dimmed"])?
+    check_footer("refused-system", ["This folder belongs to the system, text", "magpie does not sort it, so nothing here can break, text", "Undo, button, dimmed", "Sort, button, dimmed"])?
+    check_footer("refused-closed", ["This folder can't be opened, text", "The system does not allow it, text", "Last run: 342 files in Downloads, text", "Undo, button", "Sort, button, dimmed"])?
+}
+
+test "the footer under a plan" {
     check_footer("ready-empty", ["Nothing to sort here, text", "4 hidden files stay where they are, text", "Undo, button, dimmed", "Sort, button, dimmed"])?
     check_footer("ready-other-run", ["4 hidden files stay where they are, text", "Last run: 27 files in Desktop, text", "Undo, button", "Sort 342 files, button"])?
     check_footer("ready-undone", ["342 files into 9 folders, text", "342 files are back in Downloads, text", "4 hidden files stay where they are, text", "Undo, button, dimmed", "Sort 342 files, button"])?
     check_footer("ready-no-dialog", ["The folder dialog did not open, text", "No folder dialog answered on this desktop, text", "342 files into 9 folders, text", "4 hidden files stay where they are, text", "Undo, button, dimmed", "Sort 342 files, button"])?
     check_footer("ready-busy", ["Another magpie is open, text", "Nothing was moved yet, so close it and try again, text", "342 files into 9 folders, text", "4 hidden files stay where they are, text", "Last run: 27 files in Desktop, text", "Undo, button", "Sort 342 files, button"])?
+}
+
+test "the footer after another magpie was at work, and of a run that stopped by itself" {
     check_footer("ready-changed", ["The last run has changed, text", "Another magpie was at work, so nothing was moved, text", "342 files into 9 folders, text", "4 hidden files stay where they are, text", "Last run: 27 files in Desktop, text", "Undo, button", "Sort 342 files, button"])?
     check_footer("ready-changed-none", ["The last run has changed, text", "Another magpie was at work, so nothing was moved, text", "342 files into 9 folders, text", "4 hidden files stay where they are, text", "Undo, button, dimmed", "Sort 342 files, button"])?
+    check_footer("halted", ["magpie stopped, text", "Nothing more was moved, because the log of the moves can't be written: the system does not allow it, text", "Last run: 57 files in Downloads, text", "Undo, button", "Sort, button, dimmed"])?
+    check_footer("halted-damaged", ["magpie stopped, text", "Nothing was moved, because the log of the last run can't be read: it holds something that magpie did not write, text", "The last run can't be undone, text", "Undo, button, dimmed", "Sort, button, dimmed"])?
+}
+
+test "the footer during and after a run" {
     check_footer("sorting", ["Sorting 214 of 342, text", "Stop, button"])?
     check_footer("sorting-stopped", ["Sorting 214 of 342, text", "Stop, button, dimmed"])?
     check_footer("undoing", ["Putting 40 of 342 back into Downloads, text", "Stop, button"])?
     check_footer("done", ["342 files sorted, text", "2 got a number, because the name was taken, text", "Undo, button", "Sort, button, dimmed"])?
     check_footer("done-stopped", ["214 of 342 files sorted, text", "You stopped it, so the rest is where it was, text", "Undo, button", "Sort, button, dimmed"])?
     check_footer("done-failed", ["337 of 342 files sorted, text", "2 got a number, because the name was taken, text", "5 did not move, the first because the system did not allow it, text", "Undo, button", "Sort, button, dimmed"])?
-    check_footer("refused-system", ["This folder belongs to the system, text", "magpie does not sort it, so nothing here can break, text", "Undo, button, dimmed", "Sort, button, dimmed"])?
-    check_footer("refused-closed", ["This folder can't be opened, text", "The system does not allow it, text", "Last run: 342 files in Downloads, text", "Undo, button", "Sort, button, dimmed"])?
-    check_footer("halted", ["magpie stopped, text", "Nothing more was moved, because the log of the moves can't be written: the system does not allow it, text", "Last run: 57 files in Downloads, text", "Undo, button", "Sort, button, dimmed"])?
-    check_footer("halted-damaged", ["magpie stopped, text", "Nothing was moved, because the log of the last run can't be read: it holds something that magpie did not write, text", "The last run can't be undone, text", "Undo, button, dimmed", "Sort, button, dimmed"])?
 }
 
 test "Tab reaches every control that is on, and Space and Enter work on it" {

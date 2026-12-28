@@ -95,7 +95,8 @@ struct World {
 fn World.root(w: World) -> str { if w.manners.windows { "C:\\Users\\ada\\In" } else { "/home/ada/in" } }
 
 fn World.on(manners: Manners) -> World {
-    let w = World { manners }
+    // Windows has no other paths than its own.
+    let w = World { manners: Manners { windows: manners.windows || windows("/"), ..manners } }
     w.add(.None, "", .Folder)
     w
 }

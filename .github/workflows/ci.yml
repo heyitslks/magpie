@@ -83,7 +83,7 @@ jobs:
         run: blood test core --timeout 120
 
       - name: Tests of the program
-        run: blood test app
+        run: blood test app --timeout 120
 
       - name: Tests of the tools
         run: blood test tools

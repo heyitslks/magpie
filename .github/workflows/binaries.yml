@@ -191,7 +191,7 @@ jobs:
           case "$RUNNER_OS" in
             Linux) tar -xzf ./*"_$PLATFORM.tar.gz" ;;
             macOS) ditto -x -k ./*"_$PLATFORM.zip" . ;;
-            Windows) unzip -q ./*"_$PLATFORM.zip" ;;
+            Windows) pwsh -NoProfile -Command "Expand-Archive ./*_$PLATFORM.zip ." ;;
           esac
           ls -lR
 
