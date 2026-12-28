@@ -9,6 +9,8 @@ priv fn run(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails
     std.sys.Process.run(std.sys.Command { args: args.clone(), ..std.sys.command(program) })?.stdout
 }
 
+priv fn within(folder: str, name: str) -> str { std.path.join_in(std.path.host_flavor(), folder, name) }
+
 priv fn entry(l: core.Listing, name: str) -> core.Entry fails { NotFound } {
     for e in l.entries { if e.name == name { return e.clone() } }
     fail NotFound {}
@@ -17,15 +19,15 @@ priv fn entry(l: core.Listing, name: str) -> core.Entry fails { NotFound } {
 test "a move keeps the file and its content, and frees the old name" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            let from = std.path.join(root, "a.txt")
-            let to = std.path.join(root, "b.txt")
+            let from = within(root, "a.txt")
+            let to = within(root, "b.txt")
             std.sys.write_text(from, "one")?
             let id = core.Files.identity(from)?
             core.Files.move_new(from, to)?
             assert std.sys.Fs.read_text(to)? == "one"
             assert core.Files.identity(to)? == id
             assert (try core.Files.identity(from)) == .Err(.Gone)
-            assert (try core.Files.move_new(from, std.path.join(root, "c.txt"))) == .Err(.Gone)
+            assert (try core.Files.move_new(from, within(root, "c.txt"))) == .Err(.Gone)
         }?
     }
 }
@@ -33,10 +35,10 @@ test "a move keeps the file and its content, and frees the old name" {
 test "a taken name stays as it is" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            let from = std.path.join(root, "from")
-            let file = std.path.join(root, "file")
-            let folder = std.path.join(root, "folder")
-            let twin = std.path.join(root, "twin")
+            let from = within(root, "from")
+            let file = within(root, "file")
+            let folder = within(root, "folder")
+            let twin = within(root, "twin")
             std.sys.write_text(from, "mine")?
             std.sys.write_text(file, "yours")?
             core.Files.make_folder(folder)?
@@ -56,8 +58,8 @@ test "a taken name stays as it is" {
 test "a link that leads nowhere holds its name too" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            let from = std.path.join(root, "from")
-            let link = std.path.join(root, "link")
+            let from = within(root, "from")
+            let link = within(root, "link")
             std.sys.write_text(from, "mine")?
             std.sys.Fs.symlink("nowhere", link)?
             assert (try core.Files.move_new(from, link)) == .Err(.Taken)
@@ -69,9 +71,9 @@ test "a link that leads nowhere holds its name too" {
 test "names that differ only in case never lose a file" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            let lower = std.path.join(root, "photo.jpg")
-            let upper = std.path.join(root, "PHOTO.JPG")
-            let from = std.path.join(root, "from")
+            let lower = within(root, "photo.jpg")
+            let upper = within(root, "PHOTO.JPG")
+            let from = within(root, "from")
             std.sys.write_text(lower, "old")?
             std.sys.write_text(from, "new")?
             let one_name = std.sys.Fs.exists(upper)?
@@ -92,13 +94,13 @@ test "names that differ only in case never lose a file" {
 test "a folder is made once, and removed only when it is empty" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            let folder = std.path.join(root, "folder")
-            let file = std.path.join(folder, "file")
+            let folder = within(root, "folder")
+            let file = within(folder, "file")
             core.Files.make_folder(folder)?
             assert (try core.Files.make_folder(folder)) == .Err(.Taken)
             std.sys.write_text(file, "x")?
             assert (try core.Files.make_folder(file)) == .Err(.Taken)
-            assert (try core.Files.make_folder(std.path.join(root, "no/folder"))) == .Err(.Gone)
+            assert (try core.Files.make_folder(within(root, "no/folder"))) == .Err(.Gone)
             assert (try core.Files.remove_folder(folder)) == .Err(.NotEmpty)
             assert (try core.Files.remove_folder(file)) is .Err(_)
             assert std.sys.Fs.read_text(file)? == "x"
@@ -112,9 +114,9 @@ test "a folder is made once, and removed only when it is empty" {
 test "a listing tells files, folders and links apart" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            let folder = std.path.join(root, "folder")
-            let link = std.path.join(root, "link")
-            std.sys.write_text(std.path.join(root, "file"), "x")?
+            let folder = within(root, "folder")
+            let link = within(root, "link")
+            std.sys.write_text(within(root, "file"), "x")?
             core.Files.make_folder(folder)?
             if std.os.target() is .Windows {
                 let _ = run("cmd.exe", ["/d", "/c", "mklink", "/J", link.clone(), folder.clone()])?
@@ -137,7 +139,7 @@ test "a listing tells files, folders and links apart" {
 test "a pipe is neither a file nor a folder" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            let _ = run("mkfifo", [std.path.join(root, "pipe")])?
+            let _ = run("mkfifo", [within(root, "pipe")])?
             assert core.Files.list(root)?.entries == [core.Entry { name: "pipe", kind: .Special }]
         }?
     }
@@ -147,7 +149,7 @@ test "a pipe is neither a file nor a folder" {
 test "a file that the Finder hides is hidden" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            let file = std.path.join(root, "file")
+            let file = within(root, "file")
             std.sys.write_text(file, "x")?
             let _ = run("chflags", ["hidden", file])?
             assert core.Files.list(root)?.entries == [core.Entry { name: "file", kind: .File, hidden: true }]
@@ -160,7 +162,7 @@ test "a file that Windows hides or marks as a system file is hidden" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
             for flag in ["+h", "+s", "+r"] {
-                let file = std.path.join(root, flag)
+                let file = within(root, flag)
                 std.sys.write_text(file, "x")?
                 let _ = run("attrib.exe", [flag.clone(), file])?
                 let found = entry(core.Files.list(root)?, flag)?
@@ -174,7 +176,7 @@ test "a file that Windows hides or marks as a system file is hidden" {
 test "a name that is not Unicode is counted and left out" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            let bytes = std.bytes.of_str(std.path.join(root, "caf"))
+            let bytes = std.bytes.of_str(within(root, "caf"))
             bytes.push(0xE9)
             std.sys.Fs.write_os(std.path.OsPath.from_bytes(bytes), [])?
             assert core.Files.list(root)? == core.Listing { entries: [], unreadable: 1 }
@@ -190,19 +192,19 @@ test "odd names keep every character" {
                 names.push("line\nbreak")
                 names.push("back\\slash:colon?*")
             }
-            let folder = std.path.join(root, "to")
+            let folder = within(root, "to")
             core.Files.make_folder(folder)?
             for name in names {
-                let from = std.path.join(root, "from")
+                let from = within(root, "from")
                 std.sys.write_text(from, name)?
-                core.Files.move_new(from, std.path.join(folder, name))?
+                core.Files.move_new(from, within(folder, name))?
             }
             let found = core.Files.list(folder)?
             assert found.entries.len() == names.len()
             for name in names {
                 assert entry(found, name)?.kind is .File
-                let back = std.path.join(root, "back")
-                core.Files.move_new(std.path.join(folder, name), back)?
+                let back = within(root, "back")
+                core.Files.move_new(within(folder, name), back)?
                 assert std.sys.Fs.read_text(back)? == name
                 std.sys.Fs.remove(back)?
             }
@@ -218,11 +220,11 @@ test "paths of more than 260 characters work" {
             for _ in 0..100 { part.push("d") }
             let deep = root.clone()
             for _ in 0..4 {
-                deep = std.path.join(deep, part)
+                deep = within(deep, part)
                 core.Files.make_folder(deep)?
             }
-            let short = std.path.join(root, "a")
-            let long = std.path.join(deep, "a")
+            let short = within(root, "a")
+            let long = within(deep, "a")
             std.sys.write_text(short, "x")?
             let id = core.Files.identity(short)?
             core.Files.move_new(short, long)?
@@ -238,8 +240,8 @@ test "paths of more than 260 characters work" {
 test "a folder that is not there is gone, and a file is no folder" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            assert (try core.Files.list(std.path.join(root, "none"))) == .Err(.Gone)
-            let file = std.path.join(root, "file")
+            assert (try core.Files.list(within(root, "none"))) == .Err(.Gone)
+            let file = within(root, "file")
             std.sys.write_text(file, "x")?
             assert (try core.Files.list(file)) == .Err(.Other { code: std.os.ENOTDIR })
         }?
@@ -249,19 +251,24 @@ test "a folder that is not there is gone, and a file is no folder" {
 test "a folder that the user may not open is denied" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            let shut = std.path.join(root, "shut")
+            let shut = within(root, "shut")
             core.Files.make_folder(shut)?
-            let file = std.path.join(root, "file")
+            let file = within(root, "file")
             std.sys.write_text(file, "x")?
             if std.os.target() is .Windows {
                 let _ = run("icacls.exe", [shut.clone(), "/deny", "*S-1-1-0:(RD,WD)"])?
             } else {
-                // Nothing is denied to root.
-                if run("id", ["-u"])?.trim() == "0" { return }
                 let _ = run("chmod", ["000", shut.clone()])?
             }
+            // Nothing is denied to root, nor to who has the right to make backups on Windows.
+            let listed: Option<str> = if std.os.target() is .Windows {
+                try run("cmd.exe", ["/d", "/c", "dir", shut.clone()])
+            } else {
+                try run("ls", [shut.clone()])
+            }
+            if listed is .Some(_) { return }
             assert (try core.Files.list(shut)) == .Err(.Denied)
-            assert (try core.Files.move_new(file, std.path.join(shut, "file"))) == .Err(.Denied)
+            assert (try core.Files.move_new(file, within(shut, "file"))) == .Err(.Denied)
             assert std.sys.Fs.read_text(file)? == "x"
         }?
     }
@@ -271,9 +278,9 @@ test "a folder that the user may not open is denied" {
 test "a reserved name takes the file, spares what is there, and leaves nothing behind" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>
-            let from = std.path.join(root, "from")
-            let to = std.path.join(root, "to")
-            let taken = std.path.join(root, "taken")
+            let from = within(root, "from")
+            let to = within(root, "to")
+            let taken = within(root, "taken")
             std.sys.write_text(from, "mine")?
             std.sys.write_text(taken, "yours")?
             assert (try move_to_reserved(from, taken)) is .Err(std.os.Errno { code }) && code == std.os.EEXIST
