@@ -53,6 +53,7 @@ priv struct Step {
 @derive(Copy, Eq)
 priv enum Part { Run, Undo, Ended }
 
+@derive(Eq)
 priv struct Past {
     root: str
     at: i64
@@ -63,15 +64,19 @@ priv struct Past {
     part: Part = .Run
 }
 
+/// Goes through the text line by line, because a list of all lines takes several times the memory of
+/// the text.
 priv fn read_log(text: str) -> Option<Past> fails { LogFailed } {
-    let lines = [read_line(piece)? for piece in std.text.split(text, "\n") if piece != ""]
-    if lines.len() == 0 || (lines.len() == 1 && lines[0] is .None) { return .None }
-    let .Some(.Run { root, at, .. }) = lines[0] else { fail DAMAGED }
+    let next: u64 = 0
+    let .Some(start) = next_line(text, mut next) else { return .None }
+    let first = read_line(start)?
+    if first is .None && next_line(text, mut next) is .None { return .None }
+    let .Some(.Run { root, at, .. }) = first else { fail DAMAGED }
     if !is_whole(root) { fail DAMAGED }
     let past = Past { root: root.clone(), at }
     let cut = false
-    for i in 1..lines.len() {
-        let .Some(line) = lines[i] else {
+    while next_line(text, mut next) is .Some(piece) {
+        let .Some(line) = read_line(piece)? else {
             cut = true
             continue
         }
@@ -81,6 +86,17 @@ priv fn read_log(text: str) -> Option<Past> fails { LogFailed } {
         hear(mut past, line)?
     }
     .Some(past)
+}
+
+/// The first line of `text` from `at` on that is not empty. `at` moves behind it.
+priv fn next_line(text: str, mut at: u64) -> Option<view str> {
+    while at < text.len() {
+        let start = at
+        let end = std.text.find_byte_in(text, start, text.len(), '\n')
+        at = end + 1
+        if end > start { return .Some(text[start..end]) }
+    }
+    .None
 }
 
 priv fn read_line(text: str) -> Option<Line> fails { LogFailed } {

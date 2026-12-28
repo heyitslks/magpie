@@ -39,6 +39,8 @@ pub fn undo(go: |u64, u64| -> bool) -> Report needs { Files, Log } fails { LogFa
         }
         if happened { settle(mut past, last) }
     }
+    // Only a move in the log asks for these, and an undo adds none.
+    past.arrivals = Map.new()
     let w = Work { tree: Tree { root: past.root.clone() }, start: .Some(.Undo(happened)), cut: !text.ends_with("\n") }
     let total = files_left(past)
     // The first moves of files that did not come back from their second one, and why.

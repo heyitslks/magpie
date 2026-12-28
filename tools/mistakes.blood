@@ -255,6 +255,13 @@ priv fn planted() -> Vec<Mistake> {
             wrong: "",
         },
         Mistake {
+            what: "a first line that was cut off hides the lines after it",
+            noticed_by: "a log says the same line by line as all at once",
+            file: "log.blood",
+            right: " && next_line(text, mut next) is .None",
+            wrong: "",
+        },
+        Mistake {
             what: "a log can lead out of the folder on Windows",
             noticed_by: "a path that leaves the root only on Windows is damage there and a name elsewhere",
             file: "tree.blood",
