@@ -60,4 +60,16 @@ test "a run of today has only its time" {
 test "a log that fails has a plain reason" {
     assert halted(.Denied) == "Nothing more was moved, because the log of the moves can't be written: the system does not allow it"
     assert no_log(.Taken) == "Its log can't be read: another magpie is open"
+    assert no_log(.Other { code: 5 }) == "Its log can't be read: the system reported error 5"
+}
+
+test "a log that magpie did not write is no error of the system" {
+    assert no_log(.Other { code: 0 }) == "Its log can't be read: it holds something that magpie did not write"
+    assert halted(.Other { code: 0 }) == "Nothing was moved, because the log of the last run can't be read: it holds something that magpie did not write"
+}
+
+test "a run without files is never 0 files" {
+    assert last_run(0, "/a/Downloads") == "Last run: only new folders in Downloads"
+    assert undoing(0, 0, "/a/Downloads") == "Undoing the last run in Downloads"
+    assert put_back(core.Report {}, "/a/Downloads") == ["The last run in Downloads is undone"]
 }

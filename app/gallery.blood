@@ -51,6 +51,8 @@ pub fn pictures() -> Vec<Picture> {
         Picture { name: "start", state: state(.Start, run(HOME, FILES)) }
         Picture { name: "start-first", state: state(.Start) }
         Picture { name: "start-no-log", state: state(.Start, .Unreadable { why: .Denied }) }
+        Picture { name: "start-damaged", state: state(.Start, .Unreadable { why: .Other { code: 0 } }) }
+        Picture { name: "start-folders", state: state(.Start, run(HOME, 0)) }
         Picture { name: "looking", state: state(.Looking { shown: magpie.Shown { root: HOME, groups: [] }, ticket: 1, seen: 1204, news: .None }) }
         Picture { name: "looking-again", state: state(.Looking { shown: shown(), ticket: 2, seen: 80, news: .None }) }
         Picture { name: "ready", state: state(.Ready { plan: plan(HOME, groups(), hidden), news: .None }) }
@@ -69,6 +71,7 @@ pub fn pictures() -> Vec<Picture> {
         Picture { name: "refused-system", state: state(.Refused { root: "/", why: .System, news: .None }) }
         Picture { name: "refused-closed", state: state(.Refused { root: "/Users/ada/Desktop", why: .Closed { why: .Denied }, news: .None }, run(HOME, FILES)) }
         Picture { name: "halted", state: state(.Halted { shown: shown(), why: .Denied }, run(HOME, 57)) }
+        Picture { name: "halted-damaged", state: state(.Halted { shown: shown(), why: .Other { code: 0 } }, .Unreadable { why: .Other { code: 0 } }) }
     ]
     let ticked = state(.Ready { plan: plan(HOME, groups(), hidden), news: .None })
     ticked.subfolders = true

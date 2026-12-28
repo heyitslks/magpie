@@ -42,7 +42,10 @@ pub fn name_of(path: str) -> str {
     try { std.path.file_name_in(std.path.host_flavor(), path)? } catch { NotFound {} => path.clone() }
 }
 
-pub fn last_run(n: u64, root: str) -> str { "Last run: ${files(n)} in ${name_of(root)}" }
+/// What Undo would take back. Without a file it is the folders that magpie made.
+pub fn last_run(n: u64, root: str) -> str {
+    "Last run: ${if n == 0 { "only new folders" } else { files(n) }} in ${name_of(root)}"
+}
 
 /// When a run was, seen from `now`: "Today at 14:32".
 pub fn when(at: std.time.DateTime, now: std.time.DateTime) -> str {
@@ -98,6 +101,7 @@ pub fn sort(n: u64) -> str { "$SORT ${files(n)}" }
 pub fn sorting(done: u64, all: u64) -> str { "Sorting ${number(done)} of ${number(all)}" }
 
 pub fn undoing(done: u64, all: u64, root: str) -> str {
+    if all == 0 { return "Undoing the last run in ${name_of(root)}" }
     "Putting ${number(done)} of ${number(all)} back into ${name_of(root)}"
 }
 
@@ -118,8 +122,10 @@ pub fn sorted_facts(r: core.Report) -> Vec<str> {
 /// What there is to say about a run that put `root` back, one sentence a line.
 pub fn put_back(r: core.Report, root: str) -> Vec<str> {
     let out: Vec<str> = []
-    if r.moved > 0 || (r.failed == 0 && !r.stopped) {
+    if r.moved > 0 {
         out.push("${files(r.moved)} ${if r.moved == 1 { "is" } else { "are" }} back in ${name_of(root)}")
+    } else if r.failed == 0 && !r.stopped {
+        out.push("The last run in ${name_of(root)} is undone")
     }
     if r.stopped { out.push("You stopped it, so the rest is still sorted") }
     if r.failed > 0 { out.push(failed(r, "could not go back")) }
@@ -156,16 +162,26 @@ pub fn closed(why: core.Refused) -> str {
     }
 }
 
-/// What to say when the log failed in the middle of a run.
+/// What to say when the log failed a run. A log that is damaged fails an undo before it moves
+/// anything.
 pub fn halted(why: core.Refused) -> str {
-    "Nothing more was moved, because the log of the moves can't be written: ${log_reason(why)}"
+    let what = if is_damaged(why) {
+        "Nothing was moved, because the log of the last run can't be read"
+    } else {
+        "Nothing more was moved, because the log of the moves can't be written"
+    }
+    "$what: ${log_reason(why)}"
 }
 
 /// Why the log of an earlier run can't be read.
 pub fn no_log(why: core.Refused) -> str { "Its log can't be read: ${log_reason(why)}" }
 
+/// Whether `why` is that of `core.DAMAGED`, whose code no system uses.
+priv fn is_damaged(why: core.Refused) -> bool { why is .Other { code: 0 } }
+
 priv fn log_reason(why: core.Refused) -> str {
     match why {
+        _ if is_damaged(why) => "it holds something that magpie did not write"
         .Gone => "its folder is gone"
         .Denied => "the system does not allow it"
         .Other { code } => "the system reported error $code"
