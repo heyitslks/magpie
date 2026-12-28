@@ -1,0 +1,106 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+/// `struct attrlist` of `<sys/attr.h>`, which has the numbers below too.
+@derive(Copy)
+@repr(C)
+priv struct AttrList {
+    set_count: u16 = 5
+    reserved: u16 = 0
+    common: u32 = 0
+    volume: u32 = 0
+    folder: u32 = 0
+    file: u32 = 0
+    fork: u32 = 0
+}
+
+priv const ATTR_CMN_NAME: u32 = 0x1
+priv const ATTR_CMN_OBJTYPE: u32 = 0x8
+priv const ATTR_CMN_FLAGS: u32 = 0x4_0000
+priv const ATTR_CMN_ERROR: u32 = 0x2000_0000
+priv const ATTR_CMN_RETURNED_ATTRS: u32 = 0x8000_0000
+priv const ATTR_DIR_MOUNTSTATUS: u32 = 0x4
+
+/// What `getattrlistbulk` tells about one entry.
+@derive(Copy)
+priv struct Record {
+    name: [u8]
+    /// Nothing if only `lstat` can tell what the entry is.
+    kind: Option<core.Kind> = .None
+    hidden: bool = false
+}
+
+/// The same as `unix_list`, but one system call tells about hundreds of entries. Fails if it cannot
+/// tell about all of them, for example on a file system without that call or in a folder whose files
+/// may not be looked at. Then `unix_list` knows more, or fails with the reason.
+priv fn bulk_list(folder: str) -> core.Listing needs { std.os.Libc, UnixDisk } fails { std.os.Errno } {
+    let wanted = AttrList {
+        common: ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_ERROR | ATTR_CMN_NAME | ATTR_CMN_OBJTYPE | ATTR_CMN_FLAGS
+        folder: ATTR_DIR_MOUNTSTATUS
+    }
+    let dir = std.os.DirFd.open_dir(folder)?
+    defer std.os.DirFd.close_quiet(move dir)
+    let found = core.Listing { entries: [] }
+    let data: [u8; 32768] = [0; 32768]
+    loop {
+        let count = UnixDisk.getattrlistbulk(dir.raw_fd(), wanted, mut data, 0)?
+        if count == 0 { break }
+        let records = std.bytes.Reader.new(data)
+        for _ in 0..count {
+            let r = next_record(mut records) ?? fail std.os.Errno { code: std.os.EIO }
+            match try std.bytes.to_str(r.name) {
+                .Ok(name) => if name != "." && name != ".." { found.entries.push(entry_of(folder, name, r)?) }
+                .Err(_) => found.unreadable += 1
+            }
+        }
+    }
+    found.entries.sort_by({ a, b => a.name.cmp(b.name) })
+    found
+}
+
+priv fn entry_of(folder: str, move name: str, r: Record) -> core.Entry needs { std.os.Libc } fails { std.os.Errno } {
+    if r.kind is .Some(kind) { return core.Entry { name, kind, hidden: r.hidden } }
+    let st = std.os.lstat(std.path.join(folder, name))?
+    core.Entry { name, kind: kind_of(std.sys.stat_meta(st).kind), hidden: std.sys.stat_flags(st) & UF_HIDDEN != 0 }
+}
+
+/// Takes the next record from `records`. Nothing if a length or an offset in it leads outside.
+priv fn next_record(mut records: std.bytes.Reader) -> Option<Record> {
+    let start = records
+    let record = records.take(start.u32_le()?.to_u64())?
+    let r = std.bytes.Reader.new(record)
+    r.skip(4)?
+    let common = r.u32_le()?
+    r.skip(4)?
+    let of_folder = r.u32_le()?
+    r.skip(8)?
+    let error = if common & ATTR_CMN_ERROR != 0 { r.u32_le()? } else { 0 }
+    if common & ATTR_CMN_NAME == 0 { return .None }
+    let at = r.pos().to_i64()
+    let from = at + r.i32_le()?.to_i64()
+    let to = from + r.u32_le()?.to_i64()
+    if from < 0 || to > record.len.to_i64() { return .None }
+    let text = record[from.to_u64()..to.to_u64()]
+    let end = text.find_byte(0, text.len, 0)
+    if end == 0 || end == text.len { return .None }
+    let name = text[..end]
+
+    let kind_and_flags = ATTR_CMN_OBJTYPE | ATTR_CMN_FLAGS
+    if error != 0 || common & kind_and_flags != kind_and_flags { return .Some(Record { name }) }
+    let object = r.u32_le()?
+    let flags = r.u32_le()?
+    // For a mount point and for a firmlink, these are the flags of the folder underneath.
+    let sf_firmlink: u32 = 0x80_0000
+    let itself = flags & sf_firmlink == 0 && of_folder & ATTR_DIR_MOUNTSTATUS != 0 && r.u32_le()? == 0
+    // The numbers of `enum vtype` in `<sys/vnode.h>`.
+    let kind: Option<core.Kind> = match object {
+        1 => .Some(.File)
+        2 if itself => .Some(.Folder)
+        3 | 4 | 6 | 7 => .Some(.Special)
+        5 => .Some(.Link)
+        _ => .None
+    }
+    .Some(Record { name, kind, hidden: flags & UF_HIDDEN != 0 })
+}

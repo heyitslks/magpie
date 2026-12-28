@@ -170,6 +170,94 @@ test "a file that the Finder hides is hidden" {
     }
 }
 
+@target(os: "macos")
+test "the fast listing of a folder says what the slow one says" {
+    provide { DiskTest } {
+        std.test.with_temp_dir("disk") { root =>
+            let mixed = within(root, "mixed")
+            let many = within(root, "many")
+            let link = within(root, "link")
+            for name in ["mixed", "many", "empty", "mixed/folder", "mixed/hidden folder"] {
+                core.Files.make_folder(within(root, name))?
+            }
+            for name in ["file", "hidden", ".dot", "no.", "Übergröße.jpg", "写真 1.png", "🐦‍⬛.tar.gz", "line\nbreak", "back\\slash:colon"] {
+                std.sys.write_text(within(mixed, name), "x")?
+            }
+            std.sys.Fs.symlink(mixed, link)?
+            std.sys.Fs.symlink("hidden", within(mixed, "to a hidden file"))?
+            std.sys.Fs.symlink("folder", within(mixed, "hidden link"))?
+            std.sys.Fs.symlink("nowhere", within(mixed, "broken link"))?
+            let _ = run("mkfifo", [within(mixed, "pipe")])?
+            for name in ["hidden", "hidden folder", "hidden link"] {
+                let _ = run("chflags", ["-h", "hidden", within(mixed, name)])?
+            }
+            let long = ""
+            for _ in 0..200 { long.push("n") }
+            for i in 0..500 { std.sys.write_text(within(many, "$i $long"), "")? }
+            // Next to `/` are mount points and firmlinks, whose flags are not those of the entry.
+            for folder in [mixed, many, within(root, "empty"), "$link/", link, "/", "/Volumes"] {
+                assert bulk_list(folder)? == unix_list(folder)?
+            }
+        }?
+    }
+}
+
+@target(os: "macos")
+test "a folder that hides what its files are still tells their names" {
+    provide { DiskTest } {
+        std.test.with_temp_dir("disk") { root =>
+            let folder = within(root, "folder")
+            core.Files.make_folder(folder)?
+            std.sys.write_text(within(folder, "file"), "x")?
+            let _ = run("chmod", ["400", folder.clone()])?
+            let found = try core.Files.list(folder)
+            let _ = run("chmod", ["700", folder.clone()])?
+            assert found == .Ok(core.Listing { entries: [core.Entry { name: "file", kind: .File }] })
+        }?
+    }
+}
+
+/// A record of `getattrlistbulk` for the entry `file`.
+priv fn record(error: u32, object: u32, flags: u32, mounted: u32) -> std.bytes.Bytes {
+    let r = std.bytes.Bytes.new()
+    let fields: Vec<u32> = [60, 0xA004_0009, 0, 4, 0, 0, error, 20, 5, object, flags, mounted]
+    for x in fields { r.push_u32_le(x) }
+    r.push_str("file\0\0\0\0\0\0\0\0")
+    r
+}
+
+/// Whether `data` starts with a record for `file`, and if so, whether the record tells its kind.
+priv fn tells(data: [u8]) -> Option<bool> {
+    let r = std.bytes.Reader.new(data)
+    if next_record(mut r) is .Some(found) && found.name == b"file" { .Some(found.kind is .Some(_)) } else { .None }
+}
+
+test "an entry that the Mac's listing does not settle is left to a look at the entry" {
+    assert tells(record(0, 1, 0, 0)) == .Some(true)
+    assert tells(record(0, 2, 0, 0)) == .Some(true)
+    let error = tells(record(5, 1, 0, 0))
+    let unknown_kind = tells(record(0, 0, 0, 0))
+    let mount_point = tells(record(0, 2, 0, 1))
+    let firmlink = tells(record(0, 2, 0x80_0000, 0))
+    for answer in [error, unknown_kind, mount_point, firmlink] { assert answer == .Some(false) }
+}
+
+test "a damaged record of the Mac's listing is refused, and never read past its end" {
+    let whole = record(0, 1, 0, 0)
+    for n in 0..whole.len() { assert tells(whole.view_range(0, n)) is .None }
+    let length: u64 = 0
+    let name_offset: u64 = 28
+    let name_length: u64 = 32
+    let wrong: Vec<u32> = [0, 1, 4, 61, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFF]
+    for field in [length, name_offset, name_length] {
+        for value in wrong {
+            let damaged = record(0, 1, 0, 0)
+            damaged.put_u32_le(field, value)
+            assert tells(damaged) is .None
+        }
+    }
+}
+
 @target(os: "windows")
 test "a file that Windows hides or marks as a system file is hidden" {
     provide { DiskTest } {
