@@ -19,6 +19,8 @@ pub const CLOSED: str = "This folder can't be opened"
 pub const HALTED: str = "magpie stopped"
 pub const BUSY: str = "Another magpie is open"
 pub const BUSY_WHY: str = "Nothing was moved yet, so close it and try again"
+pub const CHANGED: str = "The last run has changed"
+pub const CHANGED_WHY: str = "Another magpie was at work, so nothing was moved"
 pub const NO_LOG: str = "The last run can't be undone"
 pub const NO_WINDOW: str = "magpie: the window did not open. Is there a screen and a graphics driver?"
 

@@ -97,9 +97,9 @@ priv fn check_send(mut w: World, move m: Msg) needs { std.test.Asserts } {
                     assert !(before.dialog is .Open)
                     w.owed.push(.Run { ticket })
                 }
-                .Undo { ticket } => {
+                .Undo { ticket, run } => {
                     assert ticket == w.s.tickets
-                    assert before.last is .Run { .. }
+                    assert before.last is .Run { run: on_screen, .. } && on_screen == run
                     assert !(before.dialog is .Open)
                     w.owed.push(.Run { ticket })
                 }
@@ -123,7 +123,11 @@ priv fn check_unmoved(mut w: World, move m: Msg) needs { std.test.Asserts } {
 
 priv fn check_answer(mut w: World, mut t: std.Tape, at: u64) needs { std.test.Asserts } {
     let owed = w.owed[at]
-    let m = answer(mut t, owed)
+    let m = if owed is .Run { ticket } && w.s.phase is .Undoing { .. } && t.pick(4) == 0 {
+        Msg.Changed { ticket, last: any_last(mut t) }
+    } else {
+        answer(mut t, owed)
+    }
     let current = match w.s.phase {
         .Looking { ticket, .. } => owed == .Look { ticket }
         .Sorting { ticket, .. } | .Undoing { ticket, .. } => owed == .Run { ticket }
@@ -146,7 +150,10 @@ test "no order of clicks and answers breaks a rule" (seed: u64, mut t: std.Tape)
                 }
                 3 => check_send(mut w, [Msg.Poll, .Glance, .Resized, .Scroll { step: .Down }][t.pick(4)].clone())
                 4 => check_unmoved(mut w, .Counted { ticket: w.s.tickets + 1, done: 7 })
-                5 => check_unmoved(mut w, .Ran { ticket: w.s.tickets + 1, report: .Ok(core.Report {}), last: .None })
+                5 => {
+                    let ticket = w.s.tickets + 1
+                    check_unmoved(mut w, if t.bool() { .Changed { ticket, last: .None } } else { .Ran { ticket, report: .Ok(core.Report {}), last: .None } })
+                }
                 _ => if w.owed.len() > 0 {
                     let at = t.pick(w.owed.len())
                     check_answer(mut w, mut t, at)
@@ -257,6 +264,25 @@ test "an undo that finds another magpie open can be tried again" {
     assert next is .Some(.Work { job: .Look { root: "/b", .. } })
     assert s.news() == .Some(.Busy)
     assert s.later(.Do { what: .Undo }) is .Some(.Work { job: .Undo { .. } })
+}
+
+test "an undo that finds another run in the log shows that one" {
+    let s = ready(3)
+    s.last = a_run("/a", 5)
+    assert s.later(.Do { what: .Undo }) is .Some(.Work { job: .Undo { run: core.LastRun { root: "/a", files: 5, .. }, .. } })
+    let next = s.later(.Changed { ticket: s.tickets, last: a_run("/b", 9) })
+    assert next is .Some(.Work { job: .Look { root: "/a", .. } })
+    assert s.news() == .Some(.Changed) && s.last == a_run("/b", 9)
+    assert s.allows(.Undo)
+}
+
+test "an undo that finds no run in the log leaves nothing to undo" {
+    let s = ready(3)
+    s.last = a_run("/a", 5)
+    let _ = s.later(.Do { what: .Undo })
+    let _ = s.later(.Changed { ticket: s.tickets, last: .None })
+    assert s.news() == .Some(.Changed)
+    assert !s.allows(.Undo)
 }
 
 test "a dialog that is open or failed leaves the plan alone" {

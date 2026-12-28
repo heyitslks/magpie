@@ -54,7 +54,7 @@ pub fn Wires.work(w: Wires) needs { core.Files, core.Log, std.sys.Clock } {
     }
 }
 
-priv fn Wires.answer(w: Wires, move job: Job) -> Option<Msg> needs { core.Files, core.Log, std.sys.Clock } {
+fn Wires.answer(w: Wires, move job: Job) -> Option<Msg> needs { core.Files, core.Log, std.sys.Clock } {
     match move job {
         .Recall => .Some(.Remembered { last: last() })
         .Look { ticket, root, subfolders } => {
@@ -67,12 +67,29 @@ priv fn Wires.answer(w: Wires, move job: Job) -> Option<Msg> needs { core.Files,
             let report = try core.sort(plan, at) { n => w.note(ticket, n) }
             .Some(.Ran { ticket, report, last: last() })
         }
-        .Undo { ticket } => {
+        .Undo { ticket, run } => {
             if !w.note(ticket, 0) { return .Some(.Ran { ticket, report: .Ok(core.Report { stopped: true }), last: last() }) }
+            let before = last()
+            match before {
+                .Run { run: found, .. } if is_same(run, found) => {}
+                .Unreadable { why } => return .Some(.Ran { ticket, report: .Err(core.LogFailed { why }), last: before })
+                _ => return .Some(.Changed { ticket, last: before })
+            }
             let report = try core.undo() { n, _all => w.note(ticket, n) }
             .Some(.Ran { ticket, report, last: last() })
         }
     }
+}
+
+/// Whether `found` in the log is still the run that the footer names. After a crash the number of
+/// files can be one off.
+///
+/// The answer is a moment old when `core.undo` starts, unless this magpie has the lock of the log,
+/// which it gets with its first run or undo and keeps. If another magpie starts a run in that
+/// moment, `core.undo` fails with `Taken` before it moves a file. Only a magpie that starts a run and
+/// also ends within that moment gets its run taken back instead.
+fn is_same(shown: core.LastRun, found: core.LastRun) -> bool {
+    shown.root == found.root && shown.at == found.at && std.num.max(shown.files, found.files) - std.num.min(shown.files, found.files) <= 1
 }
 
 priv fn last() -> Last needs { core.Log, std.sys.Clock } {

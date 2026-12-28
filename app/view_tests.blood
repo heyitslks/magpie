@@ -125,6 +125,8 @@ test "the footer of every phase" {
     check_footer("ready-undone", ["342 files into 9 folders, text", "342 files are back in Downloads, text", "4 hidden files stay where they are, text", "Undo, button, dimmed", "Sort 342 files, button"])?
     check_footer("ready-no-dialog", ["The folder dialog did not open, text", "No folder dialog answered on this desktop, text", "342 files into 9 folders, text", "4 hidden files stay where they are, text", "Undo, button, dimmed", "Sort 342 files, button"])?
     check_footer("ready-busy", ["Another magpie is open, text", "Nothing was moved yet, so close it and try again, text", "342 files into 9 folders, text", "4 hidden files stay where they are, text", "Last run: 27 files in Desktop, text", "Undo, button", "Sort 342 files, button"])?
+    check_footer("ready-changed", ["The last run has changed, text", "Another magpie was at work, so nothing was moved, text", "342 files into 9 folders, text", "4 hidden files stay where they are, text", "Last run: 27 files in Desktop, text", "Undo, button", "Sort 342 files, button"])?
+    check_footer("ready-changed-none", ["The last run has changed, text", "Another magpie was at work, so nothing was moved, text", "342 files into 9 folders, text", "4 hidden files stay where they are, text", "Undo, button, dimmed", "Sort 342 files, button"])?
     check_footer("sorting", ["Sorting 214 of 342, text", "Stop, button"])?
     check_footer("sorting-stopped", ["Sorting 214 of 342, text", "Stop, button, dimmed"])?
     check_footer("undoing", ["Putting 40 of 342 back into Downloads, text", "Stop, button"])?

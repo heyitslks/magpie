@@ -28,10 +28,12 @@ pub fn State.footer(s: State) -> Option<Footer> {
     let f = s.footer_of_phase()
     let (status, why): (str, str) = if s.dialog is .Failed { why } {
         (words.NO_DIALOG, why.clone())
-    } else if s.news() is .Some(.Busy) {
-        (words.BUSY, words.BUSY_WHY)
     } else {
-        return f
+        match s.news() {
+            .Some(.Busy) => (words.BUSY, words.BUSY_WHY)
+            .Some(.Changed) => (words.CHANGED, words.CHANGED_WHY)
+            _ => return f
+        }
     }
     let .Some(rest) = f else { return .Some(Footer { status, facts: [why], main: .None }) }
     let facts: Vec<str> = [why, rest.status.clone()]

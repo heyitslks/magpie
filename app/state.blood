@@ -22,6 +22,8 @@ pub enum News {
     PutBack { root: str, report: core.Report }
     /// Another magpie has the log, so nothing moved.
     Busy
+    /// The log no longer holds the run that Undo was to take back, so nothing moved.
+    Changed
 }
 
 @derive(Copy, Eq, Show)
@@ -99,6 +101,8 @@ pub enum Msg {
     Found { ticket: u64, plan: Result<core.Plan, core.Refused> }
     /// A sort or an undo is over, and `last` is what can be undone now.
     Ran { ticket: u64, report: Result<core.Report, core.LogFailed>, last: Last }
+    /// An undo did not start, because the log holds `last` and not the run that it was to take back.
+    Changed { ticket: u64, last: Last }
 }
 
 /// What the worker does. It drops a job whose ticket is no longer wanted.
@@ -107,7 +111,8 @@ pub enum Job {
     Recall
     Look { ticket: u64, root: str, subfolders: bool }
     Sort { ticket: u64, plan: core.Plan }
-    Undo { ticket: u64 }
+    /// Take back `run`, or nothing if that is not the last run any more.
+    Undo { ticket: u64, run: core.LastRun }
 }
 
 /// What `update` wants done outside the state.
@@ -240,6 +245,7 @@ priv fn State.take(mut s: State, move m: Msg, at: u64) -> Option<Order> {
             .None
         }
         .Ran { ticket, report, last } => s.ran(ticket, move report, move last)
+        .Changed { ticket, last } => s.changed(ticket, move last)
     }
 }
 
@@ -273,13 +279,13 @@ priv fn State.act(mut s: State, what: Action) -> Option<Order> {
             .Some(.Work { job: .Sort { ticket, plan: move plan } })
         }
         .Undo => {
-            let .Run { run, .. } = s.last else { return .None }
+            let .Run { run, .. } = s.last.clone() else { return .None }
             let of = run.root.clone()
             let all = run.files
             let shown = Shown { root: s.root() ?? of.clone(), groups: s.groups() }
             let ticket = s.ticket()
             s.phase = .Undoing { shown, of, ticket, done: 0, all, stopping: false }
-            .Some(.Work { job: .Undo { ticket } })
+            .Some(.Work { job: .Undo { ticket, run } })
         }
         .Stop => {
             s.phase = match move std.mem.replace(mut s.phase, .Start) {
@@ -341,6 +347,15 @@ priv fn State.ran(mut s: State, ticket: u64, move report: Result<core.Report, co
         }
         _ => .None
     }
+}
+
+priv fn State.changed(mut s: State, ticket: u64, move last: Last) -> Option<Order> {
+    let shown = match s.phase {
+        .Undoing { shown, ticket: mine, .. } if mine == ticket => shown.clone()
+        _ => return .None
+    }
+    s.last = move last
+    .Some(s.look_again(move shown, .Changed))
 }
 
 /// Ends a run whose log failed. Another magpie has the log only until it closes, and `core` moves

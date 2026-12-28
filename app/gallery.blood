@@ -62,6 +62,8 @@ pub fn pictures() -> Vec<Picture> {
         Picture { name: "ready-many", state: state(.Ready { plan: plan(HOME, many(), core.Skipped {}), news: .None }) }
         Picture { name: "ready-undone", state: state(.Ready { plan: plan(HOME, groups(), hidden), news: undone }) }
         Picture { name: "ready-busy", state: state(.Ready { plan: plan(HOME, groups(), hidden), news: .Some(.Busy) }, run("/Users/ada/Desktop", 27)) }
+        Picture { name: "ready-changed", state: state(.Ready { plan: plan(HOME, groups(), hidden), news: .Some(.Changed) }, run("/Users/ada/Desktop", 27)) }
+        Picture { name: "ready-changed-none", state: state(.Ready { plan: plan(HOME, groups(), hidden), news: .Some(.Changed) }) }
         Picture { name: "sorting", state: state(.Sorting { shown: shown(), ticket: 1, done: 214, all: FILES, stopping: false }) }
         Picture { name: "sorting-stopped", state: state(.Sorting { shown: shown(), ticket: 1, done: 214, all: FILES, stopping: true }) }
         Picture { name: "undoing", state: state(.Undoing { shown: shown(), of: HOME, ticket: 1, done: 40, all: FILES, stopping: false }, run(HOME, FILES)) }
