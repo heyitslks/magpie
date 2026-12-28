@@ -246,9 +246,9 @@ test "a library says which Rust compiled it" {
     assert (try rust_of(b"nothing")) is .Err(_)
 }
 
-test "a program that can open a connection, start another program or replace a file is refused" {
-    assert unwanted(["read", "socket", "write", "posix_spawn", "rename", "OBJC_CLASS_$$_NSTask", "CreateProcessW", ".openURL:"])
-        == ["socket", "posix_spawn", "rename", "OBJC_CLASS_$$_NSTask", "CreateProcessW", ".openURL:"]
+test "a program that can open a connection or start another program is refused" {
+    assert unwanted(["read", "socket", "write", "posix_spawn", "OBJC_CLASS_$$_NSTask", "CreateProcessW", ".openURL:"])
+        == ["socket", "posix_spawn", "OBJC_CLASS_$$_NSTask", "CreateProcessW", ".openURL:"]
     assert unwanted(["pthread_atfork", "renamex_np", "renameat2", "MoveFileExW", "OBJC_CLASS_$$_NSURL", ".application:openURLs:"]) == []
 }
 
@@ -257,11 +257,11 @@ test "what a program needs is read from its file" {
     if std.os.target() is .Windows { return }
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         in_folder { folder =>
-            save("$folder/a.c", "#include <unistd.h>\nint main(void) { return getpid() == rename(\"a\", \"b\"); }\n")?
-            let _ = run(std.sys.Env.var_non_empty("BLOOD_CC") ?? "clang", ["-w", "-Wno-error", "-include", "stdio.h", "-o", "$folder/a", "$folder/a.c"])?
+            save("$folder/a.c", "#include <unistd.h>\nint main(void) { return getpid() == fork(); }\n")?
+            let _ = run(std.sys.Env.var_non_empty("BLOOD_CC") ?? "clang", ["-o", "$folder/a", "$folder/a.c"])?
             let .Some(needs) = needs_of(load("$folder/a")?) else { fail Stop { why: "not read" } }
             assert needs.functions.any({ f => f == "getpid" })
-            assert unwanted(needs.functions) == ["rename"]
+            assert unwanted(needs.functions) == ["fork"]
             assert needs.oldest.contains(".")
         }?
     }

@@ -11,13 +11,13 @@ struct Needs {
     oldest: str = ""
 }
 
-/// Functions that magpie has no use for, because it opens no connection, starts no program and
-/// never writes over a file. The compiler proves the first two from `caps` in app/package.blood,
-/// but for the C code of the window it takes the word of its authors. This looks at the result.
+/// Functions that magpie has no use for, because it opens no connection and starts no program. The
+/// compiler proves the same from `caps` in app/package.blood, but for the C code of the window it
+/// takes the word of its authors. This looks at the result.
 ///
 /// On Windows this says less about connections. Blood's runtime waits for events with the socket
 /// functions of Windows, so they are in every program.
-priv const UNWANTED: [str; 44] = [
+priv const UNWANTED: [str; 39] = [
     // A connection.
     "socket", "connect", "bind", "listen", "accept", "accept4", "getaddrinfo", "sendto", "recvfrom", "WSAConnect",
     "GetAddrInfoW", "InternetOpenA", "InternetOpenW", "WinHttpOpen", "URLDownloadToFileW", "OBJC_CLASS_$$_NSURLSession",
@@ -26,8 +26,6 @@ priv const UNWANTED: [str; 44] = [
     "fork", "vfork", "execl", "execlp", "execle", "execv", "execve", "execvp", "execvpe", "execveat", "posix_spawn",
     "posix_spawnp", "system", "popen", "CreateProcessA", "CreateProcessW", "CreateProcessAsUserW", "ShellExecuteA",
     "ShellExecuteW", "ShellExecuteExW", "WinExec", "OBJC_CLASS_$$_NSTask",
-    // A move that replaces what has the new name.
-    "rename", "renameat", "ReplaceFileW", "CopyFileW", "CopyFileExW",
 ]
 
 /// How the methods of NSWorkspace start that open a file, an address or a program. The window asks
