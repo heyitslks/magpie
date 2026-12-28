@@ -191,7 +191,7 @@ fn World.paths(w: World) -> Vec<str> { [spot.path.clone() for spot in w.tree()] 
 
 /// Whether everything is where it was `before`. A move that was cut off can leave an empty file,
 /// which is nobody's and which magpie has no way to remove. It keeps its folder there, and a file
-/// whose name it or that folder has got a number.
+/// whose name is taken because of that has a number.
 fn World.is_back(w: World, before: Vec<Spot>) -> bool {
     let now = w.tree()
     let husks = [spot.path.clone() for spot in now if spot.token == 0]
@@ -203,7 +203,8 @@ fn World.is_back(w: World, before: Vec<Spot>) -> bool {
         if path == old.path { continue }
         let (dir, name) = parted(old.path)
         let numbers = [n for n in 1..9 if path == under(dir, numbered(name, n))]
-        if numbers.len() == 0 || !husks.any({ husk => w.spelled("$husk/").starts_with(w.spelled("${old.path}/")) }) { return false }
+        let taken = w.find(full(w.root(), old.path)) is .Some(at) && w.things[at].token != old.token
+        if !taken || numbers.len() == 0 { return false }
     }
     let _ = where_now.remove(0)
     // Whatever else is there now has to be a folder with such a file in it.
@@ -349,18 +350,17 @@ priv fn World.spoil(mut w: World, line: str) -> Option<str> {
 priv fn World.catch_up(mut w: World) { if w.late.take() is .Some(line) { let _ = try w.write(line) } }
 
 priv fn World.write(mut w: World, line: str) fails { LogFailed } {
-    let had = (w.log ?? "").clone()
-    if had.len() >= w.room { fail LogFailed { why: .Other(28) } }
+    if w.log is .Some(log) && log.len() >= w.room { fail LogFailed { why: .Other(28) } }
     for c in line.chars() { if c < ' ' || c > '~' { w.unsafe_line = true } }
-    if w.dies() {
-        match w.cut {
-            .Clean => (),
-            .Half => w.log = .Some("$had${line[..line.floor_char_boundary(line.len() / 2)]}"),
-            .Unended => w.log = .Some("$had$line"),
-        }
+    let part = if !w.dies() || w.cut is .Unended { line.len() } else if w.cut is .Half { line.len() / 2 } else { 0 }
+    let dead = w.dead || w.dies()
+    if !w.dead {
+        let log = w.log.take() ?? ""
+        log.push(line[..part])
+        if !dead { log.push("\n") }
+        w.log = .Some(move log)
     }
     if !w.turns() { fail LogFailed { why: .Denied } }
-    w.log = .Some("$had$line\n")
 }
 
 priv fn World.replace_log(mut w: World, log: Option<str>) fails { LogFailed } {
