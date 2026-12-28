@@ -105,6 +105,9 @@ test "without a log, a line is refused rather than lost" {
             core.Log.clear()?
             assert (try core.Log.add("one")) == .Err(core.LogFailed { why: .Gone })
             assert core.Log.read()? is .None
+            core.Log.start()?
+            std.os.unlink(log_in(dir.path()))?
+            assert (try core.Log.add("one")) == .Err(core.LogFailed { why: .Gone })
         }
     }
 }

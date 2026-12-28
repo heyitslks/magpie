@@ -123,6 +123,8 @@ priv fn start_log(mut files: LogFiles, path: str) needs { std.os.Libc } fails { 
 
 priv fn add_line(mut files: LogFiles, path: str, line: str) needs { std.os.Libc } fails { std.os.Errno } {
     lock_log(mut files, path)?
+    // An open log can be written even after someone has deleted it.
+    let _ = std.os.lstat(path)?
     if files.log is .None { hold(mut files.log, .Some(std.os.open(path, std.os.O_WRONLY | std.os.O_APPEND, 0)?)) }
     let text = "$line\n"
     if files.log is .Some(fd) { std.os.write_all(fd, text)? }
