@@ -1,0 +1,123 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+priv fn routes(p: Plan) -> Vec<str> { ["${m.from} > ${m.folder}" for m in p.moves] }
+
+priv fn assert_folder(name: str, folder: str) needs { std.test.Asserts } fails { Refused } {
+    let w = World.on(Manners {})
+    let _ = w.add(.Some(0), name, .File)
+    std.test.assert_eq(name, routes(w.plan(false)?), ["$name > $folder"])
+}
+
+test "the text after the last dot names the folder, in lower case" {
+    for pair in [
+        ("a.png", "png"), ("a.PNG", "png"), ("a.b.JpG", "jpg"), ("archive.tar.gz", "gz"), ("Kaori.CMO3", "cmo3"), ("a b.txt", "txt"),
+        ("a..png", "png"), ("a.7z", "7z"), ("a.ÄÖ", "äö"), ("a.c++", "c++"), ("a.~lock", "~lock"),
+    ] { assert_folder(pair.0, pair.1)? }
+}
+
+test "a file whose extension is missing or cannot name a folder goes to other" {
+    for name in [
+        "README", "a.", "a..", "a. png", "a.p ng", "Mr. Smith", "a.png ", "a.p\tng", "a.p\ng", "a.\u{7f}", "a.p\u{85}g", "a.p\u{a0}g", "a.p\u{3000}",
+        "a.p:g", "a.p\\g", "a.p*g", "a.p?g", "a.p\"g", "a.<p", "a.p>", "a.p|g",
+    ] { assert_folder(name, "other")? }
+}
+
+test "a folder never gets a name that Windows keeps for a device" {
+    for name in ["con", "PRN", "Aux", "nul", "com1", "COM9", "lpt1", "lpt9", "com¹", "conin$$"] {
+        assert_folder("a.$name", "${std.text.lower(name)}_")?
+    }
+    for name in ["com", "com10", "lpt", "null", "console"] { assert_folder("a.$name", name)? }
+}
+
+test "what a plan leaves alone is counted, and nothing else is" {
+    let w = World.on(Manners {}).with(["a.png", ".b.png", "c.png", "d.png", "e.png", "sub/f.png", ".git/g.png", "h.app/i.png"])
+    let hidden = w.at("c.png")
+    w.things[hidden].hidden = true
+    let link = w.at("d.png")
+    w.things[link].kind = .Link
+    let pipe = w.at("e.png")
+    w.things[pipe].kind = .Special
+    let p = w.plan(false)?
+    assert routes(p) == ["a.png > png"]
+    assert p.skipped == Skipped { hidden: 2, links: 2 }
+    assert p.groups == [Group { folder: "png", files: 1 }]
+}
+
+test "the groups are in order of size, then of name" {
+    let w = World.on(Manners {}).with(["1.b", "2.b", "1.d", "2.d", "1.a", "1.c", "2.c", "3.c"])
+    let p = w.plan(false)?
+    assert ["${g.folder} ${g.files}" for g in p.groups] == ["c 3", "b 2", "d 2", "a 1"]
+}
+
+test "a search through subfolders stays out of links, hidden folders, other volumes and bundles" {
+    let w = World.on(Manners {}).with([
+        "a.png", "in/deep/b.png", ".git/c.png", "hidden/d.png", "drive/e.png", "Tool.APP/f.png", "Photos.photoslibrary/g.png",
+        "plain/Contents/Info.plist", "plain/h.png", "both/Contents/i.png", "shut/j.png",
+    ])
+    let hidden = w.at("hidden")
+    w.things[hidden].hidden = true
+    let drive = w.at("drive")
+    w.things[drive].volume = 2
+    let shut = w.at("shut")
+    w.things[shut].shut = true
+    let link = w.add(.Some(0), "link", .Link)
+    w.things[link].target = .Some(w.at("in"))
+    let p = w.plan(true)?
+    let found = routes(p)
+    found.sort()
+    assert found == ["a.png > png", "both/Contents/i.png > png", "in/deep/b.png > png"]
+    assert p.skipped == Skipped { links: 1, closed: 1 }
+}
+
+test "a file in its right folder is not in the plan, and on a disk that ignores case PNG is png" {
+    let paths = ["png/a.png", "PNG/b.png", "png/c.jpg", "png/deep/d.png", "e.png"]
+    let cased = World.on(Manners {}).with(paths)
+    let found = routes(cased.plan(true)?)
+    found.sort()
+    assert found == ["PNG/b.png > png", "e.png > png", "png/c.jpg > jpg", "png/deep/d.png > png"]
+    let caseless = World.on(Manners { cased: false }).with(["PNG/a.png", "PNG/c.jpg", "e.png"])
+    found = routes(caseless.plan(true)?)
+    found.sort()
+    assert found == ["PNG/c.jpg > jpg", "e.png > png"]
+}
+
+test "a root that cannot be listed gives no plan" {
+    let w = World.on(Manners {})
+    w.things[0].shut = true
+    assert (try w.plan(true)) is .Err(.Denied)
+}
+
+test "the search says how many files it saw, and ends when it is told to" {
+    let w = World.on(Manners {}).with(["a.png", "b.png", "in/c.png", "in/d.png"])
+    let heard: Vec<u64> = []
+    let p = w.plan_until(true, { n =>
+        heard.push(n)
+        n < 3
+    })?
+    assert heard == [0, 1, 2, 2, 3]
+    assert p.moves.len() == 3 && p.groups == [Group { folder: "png", files: 3 }]
+}
+
+test "the paths of a plan on Windows go to the disk with backslashes" {
+    let w = World.on(Manners { cased: false, windows: true }).with(["in/a.png", "b.PNG"])
+    let p = w.plan(true)?
+    let found = routes(p)
+    found.sort()
+    assert found == ["b.PNG > png", "in/a.png > png"]
+}
+
+test "a search of a deep tree with many files asks the disk only as often as it must" {
+    let w = World.on(Manners {})
+    let up: u64 = 0
+    for i in 0..1500 {
+        up = w.add(.Some(up), "d", .Folder)
+        for n in 0..4 { let _ = w.add(.Some(up), "$i-$n.png", .File) }
+    }
+    let p = w.plan(true)?
+    assert p.moves.len() == 6000
+    // Each folder is looked at and listed, and each target folder is looked at once.
+    assert w.calls == 2 * 1501 + 1
+}

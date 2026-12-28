@@ -1,0 +1,302 @@
+# Copyright the magpie contributors.
+# SPDX-License-Identifier: Apache-2.0
+
+# Check, test and build every push to main and every pull request. The last
+# job, CI, passes only if every other job passed, so it is the one check a
+# branch rule needs to require.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # release.yml starts this on the release-please branch, because a pull
+  # request that GITHUB_TOKEN updates starts no pull_request run.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/blood
+        with:
+          window: false
+
+      - name: Types, ownership and effects
+        # The compiler also proves here that the Blood code of magpie calls no
+        # network function and starts no program, because app/package.blood
+        # grants neither. binaries.yml looks for such calls in the finished
+        # program, which has C code too. Neither sees what libdbus does, which
+        # talks to the session bus on Linux.
+        run: blood check
+
+      - name: Lint
+        run: blood lint
+
+      - name: package.lock is current
+        run: |
+          blood pkg lock
+          git diff --exit-code -- package.lock
+
+      - name: THIRD_PARTY_NOTICES is current
+        run: blood run tools -- texts --check
+
+      - name: Every source file has the copyright and license lines
+        run: blood run tools -- headers
+
+  test:
+    name: Test on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/blood
+
+      - name: Tests of what magpie decides
+        run: blood test core --timeout 120
+
+      - name: Tests of the program
+        run: blood test app --timeout 120
+
+      - name: Tests of the tools
+        run: blood test tools
+
+  sanitizers:
+    name: Tests with the ${{ matrix.sanitizer }} sanitizer
+    env:
+      SANITIZER: ${{ matrix.sanitizer }}
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [asan, tsan, ubsan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/blood
+
+      - name: Install what names the functions in a report, and what draws without a GPU
+        run: |
+          sudo apt-get install -qq -y --no-install-recommends llvm-19 mesa-vulkan-drivers fonts-dejavu-core
+          sudo ln -s /usr/bin/llvm-symbolizer-19 /usr/local/bin/llvm-symbolizer
+
+      # Blood is young, and its ownership checker has known gaps. This looks
+      # for what it misses, and at the C code, which it does not check.
+      - name: Run the tests
+        run: |
+          # It has no engine for the tests that draw from a tape.
+          blood test core "--$SANITIZER" --timeout 300
+          blood test app "--$SANITIZER" --timeout 300 --skip-tag tape
+
+      # The tests above do not open the window. The thread sanitizer cannot run
+      # here, because it finds races inside the driver that draws.
+      - name: Draw a preview with the whole program
+        if: matrix.sanitizer != 'tsan'
+        env:
+          # fontconfig keeps its memory until the program ends.
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          mkdir sample
+          touch sample/{holiday.jpg,cat.JPG,invoice.pdf,README}
+          blood build app "--$SANITIZER" -o "$RUNNER_TEMP/magpie"
+          "$RUNNER_TEMP/magpie" --headless-render "$RUNNER_TEMP/picture.png" --frames 60 sample
+
+  mistakes:
+    name: The tests notice every planted mistake
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/blood
+        with:
+          window: false
+
+      - name: Plant the mistakes one at a time
+        run: blood run tools -- mistakes
+
+  fuzz:
+    name: Fuzz
+    permissions:
+      contents: read
+      actions: read # download the corpus of the weekly run
+    uses: ./.github/workflows/fuzz.yml
+
+  binaries:
+    name: Binaries
+    permissions:
+      contents: read
+    uses: ./.github/workflows/binaries.yml
+
+  again:
+    name: Build ${{ matrix.platform }} again
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux_amd64
+            os: ubuntu-24.04
+          - platform: linux_arm64
+            os: ubuntu-24.04-arm
+          - platform: darwin_arm64
+            os: macos-15
+          - platform: windows_amd64
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/blood
+
+      - name: Build it on another machine
+        run: blood run tools -- build "$PLATFORM" "again/$PLATFORM"
+
+      - name: Upload the program
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: again-${{ matrix.platform }}
+          path: again/
+          if-no-files-found: error
+          retention-days: 7
+
+  reproducible:
+    name: Both builds have the same bytes
+    needs: [binaries, again]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Download the first build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: binary-*
+          merge-multiple: true
+          path: first
+
+      - name: Download the second build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: again-*
+          merge-multiple: true
+          path: again
+
+      - name: Compare every file
+        run: |
+          find first again -type f -print0 | sort -z | xargs -0 sha256sum
+          [ "$(ls first)" = "$(printf '%s\n' darwin_arm64 linux_amd64 linux_arm64 windows_amd64)" ]
+          diff -r first again
+
+  workflows:
+    name: Lint the workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: actionlint
+        # actionlint 1.7.12, the latest, predates the cache-mode key that
+        # GitHub added in September 2026. Only that finding is ignored.
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/actionlint.tar.gz" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -ignore 'unexpected key "cache-mode"'
+
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+          persona: pedantic
+          advanced-security: false
+          annotations: true
+
+  dco:
+    name: Every commit is signed off
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # Only a pull request has a range of commits to check, and the job
+      # still runs on the other events so that the CI job can require it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: ./.github/actions/blood
+        if: github.event_name == 'pull_request'
+        with:
+          window: false
+
+      - name: Every commit carries its author's Signed-off-by line
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: blood run tools -- signoff "$BASE" "$HEAD"
+
+  ci:
+    name: CI
+    if: always()
+    needs: [check, test, sanitizers, mistakes, fuzz, binaries, again, reproducible, workflows, dco]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

@@ -1,0 +1,102 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+/// Whether the paths of `root` follow the rules of Windows. A path that starts with `/` cannot be a
+/// whole one there.
+priv fn windows(root: str) -> bool { std.path.host_flavor() is .Windows || !root.starts_with("/") }
+
+/// Whether `root` says where it is without help from any other folder.
+priv fn is_whole(root: str) -> bool { if windows(root) { std.path.is_fully_qualified_win(root) } else { true } }
+
+/// Whether a path below `root` that a log gives stays there by the rules of the system. On Windows,
+/// a name can hold neither of these two.
+priv fn is_inside(root: str, path: str) -> bool { !windows(root) || !(path.contains("\\") || path.contains(":")) }
+
+priv fn full(root: str, path: str) -> str {
+    if windows(root) { std.path.join_in(.Windows, root, path.replace("/", "\\")) } else { std.path.join(root, path) }
+}
+
+/// The folder of a run, and what its folders held when they were first looked into. Nothing here
+/// follows a link.
+priv struct Tree {
+    root: str
+    kinds: Map<str, Kind> = Map.new()
+    listed: Set<str> = Set.new()
+    /// The folders below the root that are neither links nor behind one.
+    real: Set<str> = Set.new()
+    /// The same as `kinds` for the folders in `identified`, where a name had another spelling.
+    identities: Map<(u64, u64, u64), Kind> = Map.new()
+    identified: Set<str> = Set.new()
+}
+
+priv fn look_into(mut t: Tree, dir: str) needs { Files } fails { Refused } {
+    if t.listed.contains(dir) { return }
+    for entry in Files.list(full(t.root, dir))?.entries { t.kinds.insert(under(dir, entry.name), entry.kind) }
+    let _ = t.listed.insert(dir.clone())
+}
+
+priv fn kind_at(mut t: Tree, path: str) -> Option<Kind> needs { Files } fails { Refused } {
+    let (dir, _) = parted(path)
+    look_into(mut t, dir)?
+    if t.kinds.get_cloned(path) is .Some(kind) { return .Some(kind) }
+    let id = match (try Files.identity(full(t.root, path))) {
+        .Ok(id) => id,
+        .Err(why) => if why is .Gone { return .None } else { fail why },
+    }
+    // Something has the name, and the folder spells it in another way: `PNG` for `png`.
+    if !t.identified.contains(dir) {
+        for entry in Files.list(full(t.root, dir))?.entries {
+            if (try Files.identity(full(t.root, under(dir, entry.name)))) is .Ok(known) { t.identities.insert((known.volume, known.low, known.high), entry.kind) }
+        }
+        t.identified.insert(dir)
+    }
+    .Some(t.identities.get_cloned((id.volume, id.low, id.high)) ?? .Special)
+}
+
+priv fn unsure(t: Tree, dir: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let part = dir.clone()
+    while part != "" && !t.real.contains(part) {
+        out.push(part.clone())
+        part = parted(part).0
+    }
+    out.reverse()
+    out
+}
+
+priv fn is_real(mut t: Tree, dir: str) -> bool needs { Files } fails { Refused } {
+    for part in unsure(t, dir) {
+        if !(kind_at(mut t, part)? is .Some(.Folder)) { return false }
+        t.real.insert(part.clone())
+    }
+    true
+}
+
+priv fn restore(mut t: Tree, dir: str) needs { Files } fails { Refused } {
+    for part in unsure(t, dir) {
+        match kind_at(mut t, part)? {
+            .None => {
+                Files.make_folder(full(t.root, part))?
+                t.kinds.insert(part.clone(), .Folder)
+            },
+            .Some(kind) => if !(kind is .Folder) { fail .Taken },
+        }
+        t.real.insert(part.clone())
+    }
+}
+
+priv fn drop_folder(mut t: Tree, dir: str) needs { Files } {
+    if !((try kind_at(mut t, dir)) is .Ok(.Some(.Folder))) || (try Files.remove_folder(full(t.root, dir))) is .Err(_) { return }
+    let _ = t.kinds.remove(dir)
+    let _ = t.real.remove(dir)
+}
+
+/// The identity of the file at `path`. It fails with `Gone` if anything but a file is there, or if
+/// a link leads there.
+priv fn file_at(mut t: Tree, path: str) -> Identity needs { Files } fails { Refused } {
+    let (dir, _) = parted(path)
+    if !is_real(mut t, dir)? || !(kind_at(mut t, path)? is .Some(.File)) { fail .Gone }
+    Files.identity(full(t.root, path))?
+}

@@ -1,0 +1,422 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+/// A disk and a log in memory. The disk knows what every file really is, whatever name or identity
+/// it has, and the world can stop before any change to either of them.
+namespace core
+
+@derive(Copy, Eq, Show)
+struct Manners {
+    cased: bool = true
+    /// An identity survives a move and a restart. On exFAT, FAT and network drives it does not, and
+    /// there a move first puts an empty file under the new name.
+    steady: bool = true
+    windows: bool = false
+}
+
+struct Thing {
+    token: u64
+    id: u64
+    name: str
+    kind: Kind
+    hidden: bool
+    volume: u64
+    up: Option<u64>
+    inside: Vec<u64>
+    target: Option<u64>
+    shut: bool
+}
+
+@derive(Copy, Eq, Show)
+enum Cut {
+    Clean,
+    Half,
+    Unended,
+}
+
+/// One planted mistake in the way that magpie keeps its log, to show that a check can fail.
+@derive(Copy, Eq, Show)
+enum Flaw {
+    None,
+    /// An operation is logged after it took place.
+    LateLine,
+    /// Nothing says that an operation did not take place.
+    NoFailed,
+    /// A file that goes back is not logged.
+    NoBack,
+    /// An undo does not log that it starts.
+    NoUndo,
+    /// An undo logs the opposite of what it found out about the last operation.
+    WrongUndo,
+}
+
+struct World {
+    manners: Manners = Manners {}
+    things: Vec<Thing> = []
+    names: Map<str, u64> = Map.new()
+    next: u64 = 1
+    log: Option<str> = .None
+    away: bool = false
+    room: u64 = 0xFFFF_FFFF
+    /// The log got a line that a reader could take for two, or cut in the middle of a character.
+    unsafe_line: bool = false
+    calls: u64 = 0
+    changes: u64 = 0
+    /// The world stops before the change with this number, and nothing changes after that.
+    stop: Option<u64> = .None
+    cut: Cut = .Clean
+    dead: bool = false
+    /// Before the change with this number, somebody else takes the name it is about.
+    thief: Option<u64> = .None
+    /// What they put where magpie is about to make a folder. Anywhere else it is a file.
+    thief_makes: Kind = .File
+    flaw: Flaw = .None
+    late: Option<str> = .None
+    theirs: Vec<(u64, str)> = []
+}
+
+fn World.root(w: World) -> str { if w.manners.windows { "C:\\Users\\ada\\In" } else { "/home/ada/in" } }
+
+fn World.on(manners: Manners) -> World {
+    // Windows has no other paths than its own.
+    let w = World { manners: Manners { windows: manners.windows || windows("/"), ..manners } }
+    w.add(.None, "", .Folder)
+    w
+}
+
+fn World.spelled(w: World, name: str) -> str { if w.manners.cased { name.clone() } else { std.text.lower(name) } }
+
+fn World.key(w: World, folder: u64, name: str) -> str { "$folder/${w.spelled(name)}" }
+
+fn World.add(mut w: World, up: Option<u64>, name: str, kind: Kind) -> u64 {
+    let at = w.things.len()
+    let volume: u64 = if up is .Some(i) { w.things[i].volume } else { 1 }
+    w.things.push(Thing { token: w.next, id: w.next, name: name.clone(), kind, hidden: false, volume, up, inside: [], target: .None, shut: false })
+    w.next += 1
+    if up is .Some(i) {
+        w.things[i].inside.push(at)
+        w.names.insert(w.key(i, name), at)
+    }
+    at
+}
+
+fn World.find(w: World, path: str) -> Option<u64> {
+    let root = w.root()
+    if w.away { return .None }
+    if path == root { return .Some(0) }
+    if !path.starts_with(root) { return .None }
+    let rest = path[root.len()..].clone()
+    if w.manners.windows { rest = rest.replace("\\", "/") }
+    if !rest.starts_with("/") { return .None }
+    let names = std.text.split(rest, "/")
+    let at: u64 = 0
+    for i in 1..names.len() {
+        if w.things[at].kind is .Link {
+            let .Some(to) = w.things[at].target else { return .None }
+            at = to
+        }
+        let .Some(next) = w.names.get_cloned(w.key(at, names[i])) else { return .None }
+        at = next
+    }
+    .Some(at)
+}
+
+fn World.with(move w: World, paths: [str]) -> World {
+    for path in paths {
+        let at: u64 = 0
+        let parts = std.text.split(path, "/")
+        for i in 0..parts.len() {
+            if parts[i] == "" { continue }
+            at = match w.names.get_cloned(w.key(at, parts[i])) {
+                .Some(old) => old,
+                .None => w.add(.Some(at), parts[i], if i + 1 < parts.len() { .Folder } else { .File }),
+            }
+        }
+    }
+    w
+}
+
+fn World.at(w: World, path: str) -> u64 { w.find("${w.root()}/$path") ?? 0 }
+
+fn World.delete(mut w: World, path: str) { w.leave(w.at(path)) }
+
+fn World.link(mut w: World, name: str, to: str) {
+    let link = w.add(.Some(0), name, .Link)
+    w.things[link].target = .Some(w.at(to))
+}
+
+@derive(Eq, Show)
+struct Spot { path: str, token: u64, kind: Kind }
+
+fn World.tree(w: World) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    for i in 1..w.things.len() {
+        let thing = w.things[i]
+        let path = thing.name.clone()
+        let up = thing.up
+        while up is .Some(folder) && folder != 0 {
+            path = "${w.things[folder].name}/$path"
+            up = w.things[folder].up
+        }
+        if up is .Some(_) { out.push(Spot { path, token: thing.token, kind: thing.kind }) }
+    }
+    out.sort_by { a, b => a.path.cmp(b.path) }
+    out
+}
+
+fn World.paths(w: World) -> Vec<str> { [spot.path.clone() for spot in w.tree()] }
+
+/// Whether everything is where it was `before`. A move that was cut off can leave an empty file,
+/// which is nobody's and which magpie has no way to remove. It keeps its folder there, and a file
+/// whose name is taken because of that has a number.
+fn World.is_back(w: World, before: Vec<Spot>) -> bool {
+    let now = w.tree()
+    let husks = [spot.path.clone() for spot in now if spot.token == 0]
+    if husks.len() == 0 { return now == before }
+    let where_now: Map<u64, str> = Map.new()
+    for spot in now { where_now.insert(spot.token, spot.path.clone()) }
+    for old in before {
+        let .Some(path) = where_now.remove(old.token) else { return false }
+        if path == old.path { continue }
+        let (dir, name) = parted(old.path)
+        let numbers = [n for n in 1..9 if path == under(dir, numbered(name, n))]
+        let taken = w.find(full(w.root(), old.path)) is .Some(at) && w.things[at].token != old.token
+        if !taken || numbers.len() == 0 { return false }
+    }
+    let _ = where_now.remove(0)
+    // Whatever else is there now has to be a folder with such a file in it.
+    now.all({ spot => !where_now.contains(spot.token) || husks.any({ husk => husk.starts_with("${spot.path}/") }) })
+}
+
+fn World.stop_after(mut w: World, stop: (u64, Cut)) {
+    w.changes = 0
+    w.stop = .Some(stop.0)
+    w.cut = stop.1
+}
+
+fn World.restart(mut w: World) {
+    w.stop = .None
+    w.dead = false
+    w.thief = .None
+    w.cut = .Clean
+    w.changes = 0
+    for thing in mut w.things {
+        thing.volume += 100
+        if !w.manners.steady {
+            thing.id = w.next
+            w.next += 1
+        }
+    }
+}
+
+priv fn World.turns(mut w: World) -> bool {
+    w.dead = w.dead || w.stop == .Some(w.changes)
+    if !w.dead { w.changes += 1 }
+    !w.dead
+}
+
+priv fn World.dies(w: World) -> bool { !w.dead && w.stop == .Some(w.changes) }
+
+priv fn World.list(mut w: World, folder: str) -> Listing fails { Refused } {
+    w.calls += 1
+    let .Some(at) = w.find(folder) else { fail .Gone }
+    if w.things[at].kind is .Link { at = w.things[at].target ?? at }
+    if !(w.things[at].kind is .Folder) { fail .Other(20) }
+    if w.things[at].shut { fail .Denied }
+    Listing { entries: [Entry { name: w.things[i].name.clone(), kind: w.things[i].kind, hidden: w.things[i].hidden } for i in w.things[at].inside] }
+}
+
+priv fn World.identity(mut w: World, path: str) -> Identity fails { Refused } {
+    w.calls += 1
+    let .Some(at) = w.find(path) else { fail .Gone }
+    Identity { volume: w.things[at].volume, low: w.things[at].id }
+}
+
+priv fn World.place(w: World, path: str) -> (u64, str) fails { Refused } {
+    let slash = if w.manners.windows { "\\" } else { "/" }
+    let cut = std.text.rfind(path, slash) ?? 0
+    let .Some(up) = w.find(path[..cut]) else { fail .Gone }
+    if w.things[up].kind is .Link { up = w.things[up].target ?? up }
+    if !(w.things[up].kind is .Folder) { fail .Gone }
+    (up, path[cut + 1..].clone())
+}
+
+priv fn World.leave(mut w: World, at: u64) {
+    let .Some(up) = w.things[at].up else { return }
+    w.names.remove(w.key(up, w.things[at].name))
+    w.things[up].inside.retain({ i => i != at })
+    w.things[at].up = .None
+}
+
+fn World.steal(mut w: World, path: str, kind: Kind) fails { Refused } {
+    if w.thief != .Some(w.changes) || w.find(path) is .Some(_) { return }
+    let (up, name) = w.place(path)?
+    let at = w.add(.Some(up), name, kind)
+    w.theirs.push((w.things[at].token, path.clone()))
+}
+
+priv fn World.move_new(mut w: World, from: str, to: str) fails { Refused } {
+    w.calls += 1
+    if w.dies() && w.cut is .Half && !w.manners.steady && w.find(from) is .Some(_) && w.find(to) is .None {
+        let (up, name) = w.place(to)?
+        let husk = w.add(.Some(up), name, .File)
+        w.things[husk].token = 0
+    }
+    w.steal(to, .File)?
+    if !w.turns() { fail .Denied }
+    let .Some(at) = w.find(from) else { fail .Gone }
+    if w.find(to) is .Some(_) { fail .Taken }
+    let (up, name) = w.place(to)?
+    if w.things[up].volume != w.things[at].volume { fail .OtherVolume }
+    w.leave(at)
+    w.things[at].name = name.clone()
+    w.things[at].up = .Some(up)
+    w.things[up].inside.push(at)
+    w.names.insert(w.key(up, name), at)
+    if !w.manners.steady {
+        w.things[at].id = w.next
+        w.next += 1
+    }
+}
+
+priv fn World.make_folder(mut w: World, path: str) fails { Refused } {
+    w.calls += 1
+    w.steal(path, w.thief_makes)?
+    if !w.turns() { fail .Denied }
+    if w.find(path) is .Some(_) { fail .Taken }
+    let (up, name) = w.place(path)?
+    let _ = w.add(.Some(up), name, .Folder)
+}
+
+priv fn World.remove_folder(mut w: World, path: str) fails { Refused } {
+    w.calls += 1
+    if !w.turns() { fail .Denied }
+    let .Some(at) = w.find(path) else { fail .Gone }
+    // Windows removes a link to a folder just as readily as a folder.
+    if w.things[at].kind is .File { fail .Other(20) }
+    if w.things[at].inside.len() > 0 { fail .NotEmpty }
+    w.leave(at)
+}
+
+priv fn World.spoil(mut w: World, line: str) -> Option<str> {
+    let operation = ["{\"move\"", "{\"make\"", "{\"back\""].any({ start => line.starts_with(start) })
+    match w.flaw {
+        .LateLine => if operation {
+            w.late = .Some(line.clone())
+            return .None
+        },
+        .NoFailed => if line == "\"failed\"" { return .None },
+        .NoBack => if line.starts_with("{\"back\"") { return .None },
+        .NoUndo => if line.starts_with("{\"undo\"") { return .None },
+        .WrongUndo => if line.starts_with("{\"undo\"") {
+            return .Some(if line.contains("true") { line.replace("true", "false") } else { line.replace("false", "true") })
+        },
+        .None => (),
+    }
+    .Some(line.clone())
+}
+
+priv fn World.catch_up(mut w: World) { if w.late.take() is .Some(line) { let _ = try w.write(line) } }
+
+priv fn World.write(mut w: World, line: str) fails { LogFailed } {
+    if w.log is .Some(log) && log.len() >= w.room { fail LogFailed { why: .Other(28) } }
+    for c in line.chars() { if c < ' ' || c > '~' { w.unsafe_line = true } }
+    let part = if !w.dies() || w.cut is .Unended { line.len() } else if w.cut is .Half { line.len() / 2 } else { 0 }
+    let dead = w.dead || w.dies()
+    if !w.dead {
+        let log = w.log.take() ?? ""
+        log.push(line[..part])
+        if !dead { log.push("\n") }
+        w.log = .Some(move log)
+    }
+    if !w.turns() { fail LogFailed { why: .Denied } }
+}
+
+priv fn World.replace_log(mut w: World, log: Option<str>) fails { LogFailed } {
+    if w.room == 0 { fail LogFailed { why: .Other(28) } }
+    if !w.turns() { fail LogFailed { why: .Denied } }
+    w.log = log.clone()
+}
+
+priv layer Files.Memory(w: std.sync.Shared<std.sync.Mutex<World>>): Files {
+    fn list(folder: str) -> Listing fails { Refused } { w.with_mutex<World, Result<Listing, Refused>>({ mut w => try w.list(folder) })? }
+    fn identity(path: str) -> Identity fails { Refused } { w.with_mutex<World, Result<Identity, Refused>>({ mut w => try w.identity(path) })? }
+    fn move_new(from: str, to: str) fails { Refused } { w.with_mutex<World, Result<(), Refused>>({ mut w =>
+            let result = try w.move_new(from, to)
+            w.catch_up()
+            result
+        })? }
+    fn make_folder(path: str) fails { Refused } { w.with_mutex<World, Result<(), Refused>>({ mut w =>
+            let result = try w.make_folder(path)
+            w.catch_up()
+            result
+        })? }
+    fn remove_folder(path: str) fails { Refused } { w.with_mutex<World, Result<(), Refused>>({ mut w => try w.remove_folder(path) })? }
+}
+
+priv layer Log.Memory(w: std.sync.Shared<std.sync.Mutex<World>>): Log {
+    fn read() -> Option<str> fails { LogFailed } { w.with_mutex({ mut w => w.log.clone() }) }
+    fn start() fails { LogFailed } {
+        w.with_mutex<World, Result<(), LogFailed>>({ mut w => try w.replace_log(.Some("")) })?
+    }
+    fn add(line: str) fails { LogFailed } { w.with_mutex<World, Result<(), LogFailed>>({ mut w => try { if w.spoil(line) is .Some(kept) { w.write(kept)? } } })? }
+    fn clear() fails { LogFailed } { w.with_mutex<World, Result<(), LogFailed>>({ mut w => try w.replace_log(.None) })? }
+}
+
+priv fn World.lend(mut w: World) -> std.sync.Shared<std.sync.Mutex<World>> {
+    std.sync.Shared.new_mutex<World>(std.mem.replace(mut w, World {}))
+}
+
+priv fn World.take_back(mut w: World, move shared: std.sync.Shared<std.sync.Mutex<World>>) {
+    std.sync.Shared.release_mutex_with(move shared) { move back => w = back }
+}
+
+fn World.plan(mut w: World, subfolders: bool) -> Plan fails { Refused } { w.plan_until(subfolders, { _ => true })? }
+
+fn World.plan_until(mut w: World, subfolders: bool, go: |u64| -> bool) -> Plan fails { Refused } {
+    let root = w.root()
+    let shared = w.lend()
+    let result = try { provide { Files.Memory(shared) } { plan(root, subfolders, go)? } }
+    w.take_back(move shared)
+    result?
+}
+
+fn World.path(w: World, token: u64) -> str {
+    for spot in w.tree() { if spot.token == token { return spot.path.clone() } }
+    ""
+}
+
+fn World.has_all(w: World, before: Vec<Spot>) -> bool {
+    let tokens: Set<u64> = Set.new()
+    for spot in w.tree() { tokens.insert(spot.token) }
+    before.all({ spot => tokens.contains(spot.token) })
+}
+
+fn World.is_theirs_untouched(w: World) -> bool {
+    w.theirs.all({ file => w.find(file.1) is .Some(at) && w.things[at].token == file.0 })
+}
+
+fn World.sort(mut w: World, p: Plan) -> Report fails { LogFailed } { w.sort_until(p, { _ => true })? }
+
+fn World.sort_until(mut w: World, p: Plan, go: |u64| -> bool) -> Report fails { LogFailed } {
+    let shared = w.lend()
+    let result = try { provide { Files.Memory(shared), Log.Memory(shared) } { sort(p, 1_700_000_000, go)? } }
+    w.take_back(move shared)
+    result?
+}
+
+fn World.undo(mut w: World) -> Report fails { LogFailed } { w.undo_until({ _, _ => true })? }
+
+fn World.undo_until(mut w: World, go: |u64, u64| -> bool) -> Report fails { LogFailed } {
+    let shared = w.lend()
+    let result = try { provide { Files.Memory(shared), Log.Memory(shared) } { undo(go)? } }
+    w.take_back(move shared)
+    result?
+}
+
+fn World.last_run(mut w: World) -> Option<LastRun> fails { LogFailed } {
+    let shared = w.lend()
+    let result = try { provide { Log.Memory(shared) } { last_run()? } }
+    w.take_back(move shared)
+    result?
+}

@@ -1,0 +1,69 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+/// The colours of one look. Wing is only for the one main action and for progress.
+pub struct Paint {
+    pub ground: ui.Color
+    pub tray: ui.Color
+    pub hairline: ui.Color
+    pub ink: ui.Color
+    pub label: ui.Color
+    pub wing: ui.Color
+    pub on_wing: ui.Color
+}
+
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+pub fn Look.paint(look: Look) -> Paint {
+    match look {
+        .Light => Paint {
+            ground: rgb(0xFFFFFF)
+            tray: rgb(0xF3F4F4)
+            hairline: rgb(0xE3E5E6)
+            ink: rgb(0x15181B)
+            label: rgb(0x5C6368)
+            wing: rgb(0x2148C7)
+            on_wing: rgb(0xFFFFFF)
+        }
+        .Dark => Paint {
+            ground: rgb(0x141618)
+            tray: rgb(0x1D2023)
+            hairline: rgb(0x2C3034)
+            ink: rgb(0xECEEEF)
+            label: rgb(0x9BA3A9)
+            wing: rgb(0x3F63F0)
+            on_wing: rgb(0xFFFFFF)
+        }
+    }
+}
+
+pub fn Look.theme(look: Look) -> ui.tokens.Theme {
+    match look {
+        .Light => .Light
+        .Dark => .Dark
+    }
+}
+
+/// The colours of what cannot be used now: 0.45 of each over the ground. The opacity of `ui` mixes
+/// light and not sRGB, and comes out paler than the design.
+pub fn Paint.off(p: Paint) -> Paint {
+    let part: f32 = 0.45
+    Paint {
+        ground: p.ground
+        tray: ui.Color.over_srgb(p.ground, p.tray, part)
+        hairline: ui.Color.over_srgb(p.ground, p.hairline, part)
+        ink: ui.Color.over_srgb(p.ground, p.ink, part)
+        label: ui.Color.over_srgb(p.ground, p.label, part)
+        wing: ui.Color.over_srgb(p.ground, p.wing, part)
+        on_wing: ui.Color.over_srgb(p.ground, p.on_wing, part)
+    }
+}
+
+pub fn font(size: f32, line: f32, face: u8, align: ui.TextAlign = .Left) -> ui.Font {
+    ui.Font { size_pt: size, line_height: line, trim_line_height: false, face, align }
+}
+
+/// Digits of equal width. Only the Mac has them in the font of the system itself.
+pub fn digits() -> u8 { if std.os.macos() { ui.FACE_TABULAR_MONO } else { ui.FACE_REGULAR } }

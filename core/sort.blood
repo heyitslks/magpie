@@ -1,0 +1,87 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+/// Moves what `p` says and logs every move first. `at` is the time of the run in seconds since 1970.
+/// `go` hears how many files are done, and ends the run by answering false. A run that finds no
+/// file to move leaves the log as it was, so the run before can still be undone.
+pub fn sort(p: Plan, at: i64, go: |u64| -> bool) -> Report needs { Files, Log } fails { LogFailed } {
+    let report = Report {}
+    let w = Work { tree: Tree { root: p.root.clone() }, start: .Some(.Run { version: 1, root: p.root.clone(), at }) }
+    let folders: Map<str, Option<Refused>> = Map.new()
+    for i in in_order(p.moves) {
+        match carry(mut w, mut folders, p.moves[i])? {
+            .Ok(number) => {
+                report.moved += 1
+                if number > 0 { report.numbered += 1 }
+            },
+            .Err(why) => miss(mut report, why),
+        }
+        if !go(report.moved + report.failed) {
+            report.stopped = true
+            break
+        }
+    }
+    end(w)
+    report
+}
+
+/// The order in which the files of a plan can go. A file that has the name of a folder has no
+/// extension, so it belongs in `other`. That folder comes first, and before it whatever has its
+/// name, so every name is free by the time that a folder needs it.
+priv fn in_order(moves: Vec<Planned>) -> Vec<u64> {
+    let ranks: Vec<Vec<u64>> = [[], [], [], []]
+    for i in 0..moves.len() {
+        let m = moves[i]
+        let rank = if m.from == OTHER { 0 } else if std.text.lower(m.from) == OTHER { 1 } else if m.folder == OTHER { 2 } else { 3 }
+        ranks[rank].push(i)
+    }
+    let order: Vec<u64> = []
+    for rank in ranks { order.append_copy(rank) }
+    order
+}
+
+priv fn carry(mut w: Work, mut folders: Map<str, Option<Refused>>, m: Planned) -> Result<u64, Refused> needs { Files, Log } fails { LogFailed } {
+    if !is_below(m.from) || !is_name(m.folder) || !is_name(m.name) { return .Err(.Gone) }
+    let id = match (try file_at(mut w.tree, m.from)) { .Ok(id) => id, .Err(why) => return .Err(why) }
+    let from = m.from.clone()
+    if !folders.contains(m.folder) {
+        // The file itself may have the name of the folder it belongs in. If that folder cannot be
+        // made, the file keeps its number until an undo.
+        if (try Files.identity(full(w.tree.root, m.folder))) is .Ok(holder) && holder == id {
+            match move_to(mut w, from, id, "", m.name, 1)? { .Ok(at) => from = at.path, .Err(why) => return .Err(why) }
+        }
+        folders.insert(m.folder.clone(), open_folder(mut w, m.folder)?)
+    }
+    if folders.get_cloned(m.folder) is .Some(.Some(why)) { return .Err(why) }
+    match move_to(mut w, from, id, m.folder, m.name, 0)? { .Ok(at) => .Ok(at.number), .Err(why) => .Err(why) }
+}
+
+priv fn move_to(mut w: Work, from: str, id: Identity, dir: str, name: str, first: u64) -> Result<Landing, Refused> needs { Files, Log } fails { LogFailed } {
+    place(mut w, from, dir, name, first, { to => .Move { from: Below(from.clone()), to: Below(to.clone()), low: id.low, high: id.high } })?
+}
+
+/// Makes sure that the folder `name` is there, or says why not. A folder that magpie may not look
+/// into will not do, because an undo could not see the files there.
+priv fn open_folder(mut w: Work, name: str) -> Option<Refused> needs { Files, Log } fails { LogFailed } {
+    match (try has_folder(mut w.tree, name)) {
+        .Ok(there) => if there { return .None },
+        .Err(why) => return .Some(why),
+    }
+    note(mut w, .Make { folder: Name(name.clone()) })?
+    if (try Files.make_folder(full(w.tree.root, name))) is .Err(why) {
+        note(mut w, .Failed)?
+        // Somebody else may have made it a moment ago.
+        return if why is .Taken && (try has_folder(mut w.tree, name)) is .Ok(true) { .None } else { .Some(why) }
+    }
+    w.tree.kinds.insert(name.clone(), .Folder)
+    .None
+}
+
+priv fn has_folder(mut t: Tree, name: str) -> bool needs { Files } fails { Refused } {
+    let .Some(kind) = kind_at(mut t, name)? else { return false }
+    if !(kind is .Folder) { fail .Taken }
+    look_into(mut t, name)?
+    true
+}

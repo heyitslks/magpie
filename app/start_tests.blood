@@ -1,0 +1,19 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+test "the command line" {
+    assert Start.read([]) == .Window { folder: .None, picture: false }
+    assert Start.read(["/a b"]) == .Window { folder: .Some("/a b"), picture: false }
+    assert Start.read(["--version"]) == .Version
+    assert Start.read(["/a", "--version"]) == .Version
+    assert Start.read(["--headless-render", "o.png", "--frames", "2", "/a"]) == .Window { folder: .Some("/a"), picture: true }
+    assert Start.read(["--", "--version"]) == .Window { folder: .Some("--version"), picture: false }
+}
+
+test "a command line without meaning is refused" {
+    assert Start.read(["--sort"]) == .Wrong { arg: "--sort" }
+    assert Start.read(["/a", "/b"]) == .Wrong { arg: "/b" }
+    assert Start.read(["--headless-render"]) == .Wrong { arg: "--headless-render" }
+}

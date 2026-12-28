@@ -1,0 +1,58 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+priv struct Work {
+    tree: Tree
+    /// The line that starts this part of the log. It is written together with the first operation,
+    /// so whoever finds nothing to do leaves the log as it was.
+    start: Option<Line>
+    cut: bool = false
+    next: Map<str, u64> = Map.new()
+}
+
+priv struct Landing { path: str, number: u64 }
+
+priv fn note(mut w: Work, line: Line) needs { Log } fails { LogFailed } {
+    if w.start.take() is .Some(first) {
+        if first is .Run { .. } { Log.start()? }
+        if w.cut { Log.add("")? }
+        Log.add(text_of(first))?
+    }
+    Log.add(text_of(line))?
+}
+
+/// Writes down that the last operation took place. Where that fails, the disk has to say it later,
+/// as after a crash, so the failure does no harm.
+priv fn end(w: Work) needs { Log } {
+    if w.start is .Some(_) { return }
+    match (try Log.add(text_of(.Done))) { .Ok(_) | .Err(_) => () }
+}
+
+priv fn place(mut w: Work, from: str, dir: str, name: str, first: u64, line: str -> Line) -> Result<Landing, Refused> needs { Files, Log } fails { LogFailed } {
+    let wish = under(dir, name)
+    let root = w.tree.root.clone()
+    loop (n: u64 = std.num.max(first, w.next.get_cloned(wish) ?? 0)) {
+        let to = under(dir, numbered(name, n))
+        // An undo can find a file under the very name that is next.
+        let there = to == from
+        if !there && (try Files.identity(full(root, to))) is .Ok(_) { continue(n + 1) }
+        note(mut w, line(to))?
+        if !there && (try Files.move_new(full(root, from), full(root, to))) is .Err(why) {
+            note(mut w, .Failed)?
+            if why is .Taken { continue(n + 1) }
+            w.next.insert(wish, n)
+            break .Err(why)
+        }
+        w.next.insert(wish, n + 1)
+        w.tree.kinds.remove(from)
+        w.tree.kinds.insert(to.clone(), .File)
+        break .Ok(Landing { path: to, number: n })
+    }
+}
+
+priv fn miss(mut report: Report, why: Refused) {
+    report.failed += 1
+    if report.why is .None { report.why = .Some(why) }
+}

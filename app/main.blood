@@ -1,0 +1,104 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+pub fn main() -> u8 {
+    provide { std.sys.Env.Snapshot, std.sys.SystemStdio } {
+        match Start.read(std.os.args()) {
+            .Version => if (try std.sys.Stdio.write_out("magpie $VERSION\n")) is .Ok(_) { 0 } else { 1 }
+            .Wrong { arg } => {
+                std.sys.Stdio.eprintln("magpie: \"$arg\" has no meaning here")
+                std.sys.Stdio.eprintln(USAGE)
+                2
+            }
+            .Window { folder, picture } => provide { ui.WindowHost, std.tasks.PoolTasks, std.sys.Clock.Live, std.sys.SystemFs, Machine } {
+                if show(folder, picture) { return 0 }
+                std.sys.Stdio.eprintln(words.NO_WINDOW)
+                1
+            }
+        }
+    }
+}
+
+priv fn show(folder: Option<str>, picture: bool) -> bool
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, core.Files, core.Log, Desktop }
+{
+    let wires = Wires.new()
+    let s = State { system: system(), look: Desktop.look(), now: now() }
+    let opened = true
+    let top = if picture { 0.0 } else { title_bar() }
+    scope {
+        let worker = fork { wires.work() }
+        let helper = fork { wires.help() }
+        let _ = wires.jobs.send(.Recall)
+        if folder is .Some(f) { let _ = wires.tell(mut s, .Given { folder: (try std.path.resolve(f)).ok() ?? f.clone() }) }
+        if picture { wires.settle(mut s) }
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        let step: Option<Step> = .None
+        while r.next(mut s, { s, mut sh =>
+            window(s, top, mut sh)
+            sh.every("glance", std.time.seconds(2), .Glance)
+            if s.waiting() { sh.every("poll", std.time.millis(33), .Poll) }
+        }, { _w, s, mut v => draw(s, top, mut v) }, { mut s, move m, mut _c =>
+            // Without a screen, the window presses keys by itself. A picture must not act on them.
+            if !picture { step = wires.tell(mut s, move m) }
+        }) {
+            if !r.is_open(ui.app.MAIN) && r.open_error_count() > 0 {
+                opened = false
+                break
+            }
+            if step is .Some(by) { scroll_list(mut r, by) }
+            step = .None
+        }
+        r.close()
+        wires.close()
+        worker.join_ok()
+        helper.join_ok()
+    }
+    wires.release()
+    opened
+}
+
+priv fn system() -> core.System {
+    if std.os.macos() { .Mac } else if std.os.target() is .Windows { .Windows } else { .Linux }
+}
+
+priv fn Wires.tell(w: Wires, mut s: State, move m: Msg) -> Option<Step> needs { Desktop, std.sys.Clock } {
+    let step: Option<Step> = .None
+    let left: Vec<Msg> = [move m]
+    while (try left.pop()).ok() is .Some(next) {
+        let .Some(order) = s.update(move next, std.sys.Clock.now()) else { continue }
+        match move order {
+            .Pick => if system() is .Linux { let _ = w.questions.send(.Folder) } else { left.push(pick()) }
+            .Glance => { let _ = w.questions.send(.Look) }
+            .Scroll { step: by } => { step = .Some(by) }
+            .Stop => w.want(0)
+            .Work { job } => {
+                w.want(s.tickets)
+                let _ = w.jobs.send(move job)
+            }
+            .Collect => {
+                let _ = s.update(w.count(), std.sys.Clock.now())
+                while w.answers.try_recv() is .Ok(answer) { left.push(move answer) }
+            }
+        }
+    }
+    step
+}
+
+priv fn Wires.settle(w: Wires, mut s: State) needs { Desktop, std.sys.Clock } {
+    while s.waiting() {
+        let .Ok(answer) = try w.answers.recv() else { return }
+        let _ = w.tell(mut s, move answer)
+    }
+}
+
+priv fn scroll_list(mut r: ui.app.Runner<ui.app.Main, Msg>, by: Step) {
+    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return }
+    let taken = r.take_slot(slot)
+    if move taken is .Some(w) {
+        defer r.restore_slot(slot, move w)
+        by.scroll(mut w.session.scene)
+    }
+}

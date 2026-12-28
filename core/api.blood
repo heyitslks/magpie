@@ -1,0 +1,56 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+@derive(Eq, Show)
+pub struct Group { pub folder: str, pub files: u64 }
+
+@derive(Copy, Eq, Show)
+pub struct Skipped {
+    /// Hidden and system files.
+    pub hidden: u64 = 0
+    /// Links and special files.
+    pub links: u64 = 0
+    /// Files whose names are not valid Unicode.
+    pub unreadable: u64 = 0
+    /// Folders that could not be opened.
+    pub closed: u64 = 0
+}
+
+@derive(Eq, Show)
+pub struct Planned {
+    /// Where the file is, from the root on, with `/` between the names on every system.
+    pub from: str
+    /// The folder it goes to, right below the root.
+    pub folder: str
+    pub name: str
+}
+
+/// What a run will do. The user confirms this, and `sort` does this and nothing else.
+@derive(Eq, Show)
+pub struct Plan {
+    pub root: str
+    pub moves: Vec<Planned>
+    /// The most files first, and names in order where the counts are equal.
+    pub groups: Vec<Group>
+    pub skipped: Skipped
+}
+
+@derive(Copy, Eq, Show)
+pub struct Report {
+    pub moved: u64 = 0
+    /// How many of `moved` got a number because the name was taken.
+    pub numbered: u64 = 0
+    pub failed: u64 = 0
+    /// Why the first of `failed` did not move.
+    pub why: Option<Refused> = .None
+    /// The user stopped the run.
+    pub stopped: bool = false
+}
+
+@derive(Eq, Show)
+pub struct LastRun { pub root: str, pub files: u64, pub at: i64 }
+
+@derive(Copy, Eq, Show)
+pub enum System { Mac, Windows, Linux }

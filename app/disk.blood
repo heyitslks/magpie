@@ -1,0 +1,159 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+/// The renames that cannot replace anything, which `std` keeps to itself.
+priv shareable extern service UnixDisk {
+    @target(os: "macos")
+    fn renamex_np(from: std.ffi.CStr, to: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "renamex_np"
+    @target(os: "linux")
+    fn renameat2(from_dir: i32, from: std.ffi.CStr, to_dir: i32, to: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "renameat2"
+}
+
+/// The disk of this machine. The code of `core.Refused.Other` is one of `std.os`, on Windows too,
+/// so `std.os.Errno.message` explains it. `EBUSY` on Windows means that another program uses the
+/// file.
+///
+/// An identity stays the same for as long as the drive is connected and the file is not moved.
+/// Most file systems keep it for good, but on FAT and exFAT it can change with a move or with a new
+/// connection: on Windows for every file, on the Mac for every empty one.
+pub layer Files.Live: core.Files needs { std.os.Libc, std.sys.Fs, UnixDisk, WindowsDisk } {
+    fn list(folder: str) -> core.Listing fails { core.Refused } {
+        if std.os.target() is .Windows {
+            try { windows_list(folder)? } catch { std.os.Errno { code } => fail refused(code) }
+        } else {
+            try { unix_list(folder)? } catch { std.sys.IoError { kind, .. } => fail refused(code_of(kind)) }
+        }
+    }
+
+    fn identity(path: str) -> core.Identity fails { core.Refused } {
+        try {
+            if std.sys.stat_meta(std.os.lstat(exact(path))?).file_id() is .Some(id) {
+                return core.Identity { volume: id.dev, low: id.low, high: id.high }
+            }
+            // Without a number of its own, every file of the volume would pass for the same one.
+            if !(std.os.target() is .Windows) { fail std.os.Errno { code: std.os.ENOTSUP } }
+            windows_short_identity(path)?
+        } catch {
+            std.os.Errno { code } => fail refused(code)
+        }
+    }
+
+    fn move_new(from: str, to: str) fails { core.Refused } {
+        try {
+            if std.os.target() is .Windows { windows_move_new(from, to)? } else { unix_move_new(from, to)? }
+        } catch {
+            std.os.Errno { code } => fail refused(code)
+        }
+    }
+
+    fn make_folder(path: str) fails { core.Refused } {
+        try { std.os.mkdir(exact(path), 0x1FF)? } catch { std.os.Errno { code } => fail refused(code) }
+    }
+
+    fn remove_folder(path: str) fails { core.Refused } {
+        try { std.os.rmdir(exact(path))? } catch { std.os.Errno { code } => fail refused(code) }
+    }
+}
+
+priv fn refused(code: i32) -> core.Refused {
+    if code == std.os.EEXIST { return .Taken }
+    if code == std.os.ENOENT { return .Gone }
+    if code == std.os.EACCES || code == std.os.EPERM || code == std.os.EROFS { return .Denied }
+    if code == std.os.EXDEV { return .OtherVolume }
+    if code == std.os.ENOTEMPTY { return .NotEmpty }
+    .Other { code }
+}
+
+/// The number behind `kind`, as far as a folder that cannot be listed goes.
+priv fn code_of(kind: std.sys.IoKind) -> i32 {
+    match kind {
+        .NotFound => std.os.ENOENT
+        .Denied | .NotPermitted => std.os.EACCES
+        .NotDir => std.os.ENOTDIR
+        .Other { code } => code
+        _ => std.os.EIO
+    }
+}
+
+/// Darwin's flag for a file that the Finder hides (`<sys/stat.h>`).
+priv const UF_HIDDEN: u32 = 0x8000
+
+priv fn unix_list(folder: str) -> core.Listing needs { std.os.Libc, std.sys.Fs } fails { std.sys.IoError } {
+    // The function of `std.os` for this costs `std.Unsafe` on Windows, which no `main` can provide.
+    let found = std.sys.Fs.list_lossless(folder)?
+    let entries: Vec<core.Entry> = Vec.with_capacity(found.entries.len())
+    for e in found.entries {
+        let hidden = std.os.target() is .MacOs && has_hidden_flag(std.path.join(folder, e.name))
+        entries.push(core.Entry { name: e.name.clone(), kind: kind_of(e.kind), hidden })
+    }
+    core.Listing { entries, unreadable: found.invalid.len() }
+}
+
+priv fn kind_of(k: std.sys.FileKind) -> core.Kind {
+    match k {
+        .File => .File
+        .Dir => .Folder
+        .Symlink => .Link
+        .Other => .Special
+    }
+}
+
+/// An entry that is gone by now is not hidden: whoever moves it hears that it is gone.
+priv fn has_hidden_flag(path: str) -> bool needs { std.os.Libc } {
+    try { std.sys.stat_flags(std.os.lstat(path)?) & UF_HIDDEN != 0 } catch { std.os.Errno { .. } => false }
+}
+
+priv fn unix_move_new(from: str, to: str) needs { std.os.Libc, UnixDisk } fails { std.os.Errno } {
+    // Darwin lets a file have its own name again, also in other letters where case does not count.
+    if std.os.target() is .MacOs && (try std.os.lstat(to)) is .Ok(_) { fail std.os.Errno { code: std.os.EEXIST } }
+    try { rename_new(from, to)? } catch {
+        std.os.Errno { code } if knows_no_flag(code) => move_to_reserved(from, to)?
+        _ => ?
+    }
+}
+
+/// Moves a file where the file system does not know a rename that spares the target, such as some
+/// network drives. The new name is reserved with an empty file, and the rename replaces that file.
+///
+/// This cannot overwrite a file of the user. The system creates the empty file only if nothing has
+/// the name, so the file that the rename replaces is magpie's own. Only a program that puts its
+/// file over the empty one in the instant between the two calls could lose it. If magpie dies in
+/// that instant, the empty file stays behind, and the user's file is still under its old name.
+priv fn move_to_reserved(from: str, to: str) needs { std.os.Libc } fails { std.os.Errno } {
+    // Without the file, the rename could find the reservation under its old name, and succeed.
+    let _ = std.os.lstat(from)?
+    let reserved = std.os.open(to, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL, 0x180)?
+    errdefer std.os.unlink_quiet(to)
+    std.os.close_quiet(move reserved)
+    std.os.rename(from, to)?
+}
+
+priv fn knows_no_flag(code: i32) -> bool {
+    // Darwin has two numbers for "not supported", and `std` names only the first.
+    let darwin_eopnotsupp: i32 = 102
+    code == std.os.EINVAL || code == std.os.ENOTSUP || code == std.os.ENOSYS
+        || std.os.target() is .MacOs && code == darwin_eopnotsupp
+}
+
+priv fn rename_new(from: str, to: str) needs { UnixDisk } fails { std.os.Errno } {
+    provide { std.mem.Arena } {
+        let a = std.ffi.CStr.from_str(from) catch { std.Malformed { .. } => fail std.os.Errno { code: std.os.ENOENT } }
+        let b = std.ffi.CStr.from_str(to) catch { std.Malformed { .. } => fail std.os.Errno { code: std.os.ENOENT } }
+        loop {
+            let done = try {
+                if std.os.target() is .MacOs {
+                    let _ = UnixDisk.renamex_np(a, b, std.os.RENAME_EXCL)?
+                } else if std.os.target() is .Linux {
+                    let _ = UnixDisk.renameat2(std.os.AT_FDCWD, a, std.os.AT_FDCWD, b, std.os.RENAME_NOREPLACE)?
+                }
+                true
+            } catch {
+                std.os.Errno { code } if code == std.os.EINTR => false
+                _ => ?
+            }
+            if done { break }
+        }
+    }
+}

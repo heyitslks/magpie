@@ -1,0 +1,86 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+@derive(Copy, Eq, Show)
+pub enum Main {
+    None
+    Sort { files: u64 }
+    Stop
+}
+
+@derive(Eq, Show)
+pub struct Footer {
+    pub status: str
+    pub facts: Vec<str> = []
+    pub progress: Option<f32> = .None
+    pub main: Main = .Sort { files: 0 }
+}
+
+pub fn State.footer(s: State) -> Option<Footer> {
+    let f = s.footer_of_phase()
+    let (status, why): (str, str) = if s.dialog is .Failed { why } {
+        (words.NO_DIALOG, why.clone())
+    } else {
+        match s.news() {
+            .Some(.Busy) => (words.BUSY, words.BUSY_WHY)
+            .Some(.Changed) => (words.CHANGED, words.CHANGED_WHY)
+            _ => return f
+        }
+    }
+    let .Some(rest) = f else { return .Some(Footer { status, facts: [why], main: .None }) }
+    let facts: Vec<str> = [why, rest.status.clone()]
+    for fact in rest.facts { facts.push(fact.clone()) }
+    .Some(Footer { status, facts, main: rest.main })
+}
+
+priv fn State.footer_of_phase(s: State) -> Option<Footer> {
+    match s.phase {
+        .Start => match s.last {
+            .Unknown | .None => .None
+            .Run { run, at } => {
+                let facts: Vec<str> = []
+                if at is .Some(t) && s.now is .Some(now) { facts.push(words.when(t, now)) }
+                .Some(Footer { status: words.last_run(run.files, run.root), facts, main: .None })
+            }
+            .Unreadable { why } => .Some(Footer { status: words.NO_LOG, facts: [words.no_log(why)], main: .None })
+        }
+        .Looking { shown, seen, .. } => .Some(Footer {
+            status: words.looking(shown.root)
+            facts: s.around([words.so_far(seen)])
+        })
+        .Ready { plan, .. } => .Some(Footer {
+            status: words.preview(plan.moves.len(), plan.groups.len())
+            facts: s.around(words.skipped(plan.skipped))
+            main: .Sort { files: plan.moves.len() }
+        })
+        .Sorting { done, all, .. } => .Some(Footer { status: words.sorting(done, all), progress: .Some(share_of(done, all)), main: .Stop })
+        .Undoing { of, done, all, .. } => .Some(Footer { status: words.undoing(done, all, of), progress: .Some(share_of(done, all)), main: .Stop })
+        .Done { all, report, .. } => .Some(Footer { status: words.sorted(report, all), facts: words.sorted_facts(report) })
+        .Refused { why, .. } => {
+            let (status, reason) = match why {
+                .System => (words.SYSTEM_FOLDER.clone(), words.SYSTEM_FOLDER_WHY.clone())
+                .Closed { why } => (words.CLOSED.clone(), words.closed(why))
+            }
+            .Some(Footer { status, facts: s.around([reason]) })
+        }
+        .Halted { why, .. } => .Some(Footer { status: words.HALTED, facts: s.around([words.halted(why)]) })
+    }
+}
+
+priv fn State.around(s: State, move facts: Vec<str>) -> Vec<str> {
+    let out = match s.news() {
+        .Some(.PutBack { root, report }) => words.put_back(report, root)
+        _ => []
+    }
+    for fact in facts { out.push(fact.clone()) }
+    match s.last {
+        .Run { run, .. } => { out.push(words.last_run(run.files, run.root)) }
+        .Unreadable { .. } => { out.push(words.NO_LOG.clone()) }
+        .Unknown | .None => {}
+    }
+    out
+}
+
+priv fn share_of(done: u64, all: u64) -> f32 { if all == 0 { 0.0 } else { done.to_f32() / all.to_f32() } }

@@ -1,0 +1,72 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+priv layer Log.Blank: core.Log {
+    fn read() -> Option<str> fails { core.LogFailed } { .None }
+    fn start() fails { core.LogFailed } { fail core.LogFailed { why: .Denied } }
+    fn add(line: str) fails { core.LogFailed } {
+        let _ = line
+        fail core.LogFailed { why: .Denied }
+    }
+    fn clear() fails { core.LogFailed } { fail core.LogFailed { why: .Denied } }
+}
+
+priv layer Log.Shut: core.Log needs { core.Log } {
+    fn read() -> Option<str> fails { core.LogFailed } { fail core.LogFailed { why: .Denied } }
+    ..
+}
+
+priv layer Files.Shut: core.Files {
+    fn list(folder: str) -> core.Listing fails { core.Refused } {
+        let _ = folder
+        fail core.Refused.Denied
+    }
+    fn identity(path: str) -> core.Identity fails { core.Refused } {
+        let _ = path
+        fail core.Refused.Denied
+    }
+    fn move_new(from: str, to: str) fails { core.Refused } {
+        let _ = (from.len(), to.len())
+        fail core.Refused.Denied
+    }
+    fn make_folder(path: str) fails { core.Refused } {
+        let _ = path
+        fail core.Refused.Denied
+    }
+    fn remove_folder(path: str) fails { core.Refused } {
+        let _ = path
+        fail core.Refused.Denied
+    }
+}
+
+priv fn undone() -> Option<Msg> needs { core.Files, core.Log, std.sys.Clock } {
+    let w = Wires.new()
+    w.want(1)
+    let answer = w.answer(.Undo { ticket: 1, run: a_last_run("/a", 5, 9) })
+    w.release()
+    answer
+}
+
+test "an undo whose run is no longer in the log does not start" {
+    provide { Files.Shut, Log.Blank, std.sys.Clock.Fixed } {
+        assert undone() is .Some(.Changed { ticket: 1, last: .None })
+    }
+}
+
+test "an undo whose log can't be read does not start" {
+    provide { Files.Shut, Log.Blank, Log.Shut, std.sys.Clock.Fixed } {
+        assert undone() is .Some(.Ran { ticket: 1, report: .Err(core.LogFailed { why: .Denied }), last: .Unreadable { .. } })
+    }
+}
+
+priv fn a_last_run(root: str, files: u64, at: i64) -> core.LastRun { core.LastRun { root: root.clone(), files, at } }
+
+test "a run is the same by its folder, its time, and its files but for one" {
+    let shown = a_last_run("/a", 5, 9)
+    for files in 4..7 { assert is_same(shown, a_last_run("/a", files, 9)) }
+    assert !is_same(shown, a_last_run("/a", 3, 9)) && !is_same(shown, a_last_run("/a", 7, 9))
+    assert !is_same(shown, a_last_run("/b", 5, 9))
+    assert !is_same(shown, a_last_run("/a", 5, 10))
+}

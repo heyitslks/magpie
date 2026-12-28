@@ -1,0 +1,348 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+@derive(Copy)
+@repr(transparent)
+priv struct Bus { priv raw: u64 }
+
+@derive(Copy)
+@repr(transparent)
+priv struct BusMessage { priv raw: u64 }
+
+/// `DBusError`. Its texts are addresses, 0 for none.
+@derive(Copy)
+@repr(C)
+priv struct BusError {
+    name: u64 = 0
+    message: u64 = 0
+    bits: u32 = 0
+    padding: u64 = 0
+}
+
+/// A place in a message: `DBusMessageIter`, which has 72 bytes, and room to spare.
+@repr(C)
+priv struct BusCursor { opaque: [u64; 16] = [0; 16] }
+
+priv shareable extern service LinuxDesktop {
+    @target(os: "linux")
+    fn init_threads() -> u32 = "dbus_threads_init_default"
+    @target(os: "linux")
+    fn free_error(mut e: BusError) = "dbus_error_free"
+    @target(os: "linux")
+    fn open(address: std.ffi.CStr, mut e: BusError) -> Option<Bus> = "dbus_connection_open_private"
+    @target(os: "linux")
+    fn register(bus: Bus, mut e: BusError) -> u32 = "dbus_bus_register"
+    @target(os: "linux")
+    fn exit_on_disconnect(bus: Bus, yes: u32) = "dbus_connection_set_exit_on_disconnect"
+    @target(os: "linux")
+    fn close(bus: Bus) = "dbus_connection_close"
+    @target(os: "linux")
+    fn free_bus(bus: Bus) = "dbus_connection_unref"
+    @target(os: "linux")
+    fn own_name(bus: Bus) -> Option<std.ffi.CStr> = "dbus_bus_get_unique_name"
+    @target(os: "linux")
+    fn add_match(bus: Bus, rule: std.ffi.CStr, mut e: BusError) = "dbus_bus_add_match"
+    @target(os: "linux")
+    fn call(bus: Bus, m: BusMessage, timeout_ms: i32, mut e: BusError) -> Option<BusMessage> = "dbus_connection_send_with_reply_and_block"
+    @target(os: "linux")
+    fn wait(bus: Bus, timeout_ms: i32) -> u32 = "dbus_connection_read_write"
+    @target(os: "linux")
+    fn next_message(bus: Bus) -> Option<BusMessage> = "dbus_connection_pop_message"
+
+    @target(os: "linux")
+    fn new_call(to: std.ffi.CStr, path: std.ffi.CStr, interface: std.ffi.CStr, method: std.ffi.CStr) -> Option<BusMessage> = "dbus_message_new_method_call"
+    @target(os: "linux")
+    fn free_message(m: BusMessage) = "dbus_message_unref"
+    @target(os: "linux")
+    fn is_signal(m: BusMessage, interface: std.ffi.CStr, name: std.ffi.CStr) -> u32 = "dbus_message_is_signal"
+    @target(os: "linux")
+    fn path(m: BusMessage) -> Option<std.ffi.CStr> = "dbus_message_get_path"
+
+    @target(os: "linux")
+    fn start_writing(m: BusMessage, mut at: BusCursor) = "dbus_message_iter_init_append"
+    @target(os: "linux")
+    fn write_text(mut at: BusCursor, kind: i32, @ptr address: [u64]) -> u32 = "dbus_message_iter_append_basic"
+    @target(os: "linux")
+    fn write_bool(mut at: BusCursor, kind: i32, @ptr yes: [u32]) -> u32 = "dbus_message_iter_append_basic"
+    @target(os: "linux")
+    fn open_container(mut at: BusCursor, kind: i32, holds: Option<std.ffi.CStr>, mut inside: BusCursor) -> u32 = "dbus_message_iter_open_container"
+    @target(os: "linux")
+    fn close_container(mut at: BusCursor, mut inside: BusCursor) -> u32 = "dbus_message_iter_close_container"
+
+    @target(os: "linux")
+    fn start_reading(m: BusMessage, mut at: BusCursor) -> u32 = "dbus_message_iter_init"
+    @target(os: "linux")
+    fn kind(mut at: BusCursor) -> i32 = "dbus_message_iter_get_arg_type"
+    @target(os: "linux")
+    fn next(mut at: BusCursor) -> u32 = "dbus_message_iter_next"
+    @target(os: "linux")
+    fn enter(mut at: BusCursor, mut inside: BusCursor) = "dbus_message_iter_recurse"
+    @target(os: "linux")
+    fn read_text(mut at: BusCursor, @ptr mut address: [u64]) = "dbus_message_iter_get_basic"
+    @target(os: "linux")
+    fn read_number(mut at: BusCursor, @ptr mut number: [u32]) = "dbus_message_iter_get_basic"
+    @target(os: "linux")
+    fn find(address: u64, text: std.ffi.CStr) -> Option<std.ffi.CStr> = "strstr"
+}
+
+priv const BUS_ARRAY: i32 = 'a'
+priv const BUS_BOOL: i32 = 'b'
+priv const BUS_ENTRY: i32 = 'e'
+priv const BUS_NUMBER: i32 = 'u'
+priv const BUS_PATH: i32 = 'o'
+priv const BUS_TEXT: i32 = 's'
+priv const BUS_VARIANT: i32 = 'v'
+
+/// Where the user's programs talk to each other, or `None`. libdbus would find this out by itself,
+/// but without a bus it starts one, which can take long and helps nobody.
+priv fn bus_address() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("DBUS_SESSION_BUS_ADDRESS") is .Some(address) { return .Some(address) }
+    let path = ""
+    std.url.encode_component(mut path, std.sys.Env.var_non_empty("XDG_RUNTIME_DIR")?)
+    .Some("unix:path=$path/bus")
+}
+
+priv fn bus_failure(mut e: BusError) -> NoDialog needs { LinuxDesktop } {
+    defer LinuxDesktop.free_error(mut e)
+    let name = text_at(e.name)
+    for missing in ["ServiceUnknown", "NameHasNoOwner", "UnknownMethod", "UnknownInterface", "UnknownObject"] {
+        if name.ends_with(missing) {
+            return NoDialog { why: "this desktop has no portal for folder dialogs (xdg-desktop-portal)" }
+        }
+    }
+    NoDialog { why: "the desktop's portal says: ${text_at(e.message)}" }
+}
+
+priv fn text_or_empty(text: Option<std.ffi.CStr>) -> str {
+    let .Some(t) = text else { return "" }
+    t.to_str() ?? ""
+}
+
+/// The text of C at `address`, which libdbus frees together with its message. `strstr` finds the
+/// empty text right at the start, and so makes a text of the bare address.
+priv fn text_at(address: u64) -> str needs { LinuxDesktop } {
+    if address == 0 { "" } else { text_or_empty(LinuxDesktop.find(address, c"")) }
+}
+
+/// A connection of its own for each question. The window's accessibility uses the one that libdbus
+/// shares, and whoever waits for an answer there takes in the messages of the other.
+priv fn open_bus(address: Option<str>) -> Bus needs { LinuxDesktop } fails { NoDialog } {
+    let nowhere = NoDialog { why: "there is no session bus to ask for a dialog" }
+    let .Some(where_) = address else { fail nowhere }
+    let _ = LinuxDesktop.init_threads()
+    provide { std.mem.Arena } {
+        let a = std.ffi.CStr.from_str(where_) catch { std.Malformed { .. } => fail nowhere }
+        let e = BusError {}
+        let .Some(bus) = LinuxDesktop.open(a, mut e) else {
+            LinuxDesktop.free_error(mut e)
+            fail nowhere
+        }
+        LinuxDesktop.exit_on_disconnect(bus, 0)
+        if LinuxDesktop.register(bus, mut e) == 0 {
+            LinuxDesktop.free_error(mut e)
+            close_bus(bus)
+            fail nowhere
+        }
+        bus
+    }
+}
+
+priv fn close_bus(bus: Bus) needs { LinuxDesktop } {
+    LinuxDesktop.close(bus)
+    LinuxDesktop.free_bus(bus)
+}
+
+priv const PORTAL: std.ffi.CStr = c"org.freedesktop.portal.Desktop"
+priv const PORTAL_PATH: std.ffi.CStr = c"/org/freedesktop/portal/desktop"
+
+/// Whether the desktop wants dark windows. The portal gets a quarter of a second to answer.
+priv fn linux_look(address: Option<str>) -> Look needs { LinuxDesktop } {
+    let .Ok(bus) = try open_bus(address) else { return .Light }
+    defer close_bus(bus)
+    let .Some(m) = LinuxDesktop.new_call(PORTAL, PORTAL_PATH, c"org.freedesktop.portal.Settings", c"Read") else { return .Light }
+    defer LinuxDesktop.free_message(m)
+    let at = BusCursor {}
+    LinuxDesktop.start_writing(m, mut at)
+    write_text(mut at, c"org.freedesktop.appearance")
+    write_text(mut at, c"color-scheme")
+    let e = BusError {}
+    let .Some(answer) = LinuxDesktop.call(bus, m, 250, mut e) else {
+        LinuxDesktop.free_error(mut e)
+        return .Light
+    }
+    defer LinuxDesktop.free_message(answer)
+    let inside = BusCursor {}
+    if LinuxDesktop.start_reading(answer, mut inside) == 0 { return .Light }
+    unwrap_variant(mut inside)
+    let prefers_dark: u32 = 1
+    if read_number(mut inside) == .Some(prefers_dark) { .Dark } else { .Light }
+}
+
+/// Goes to the value inside the variant at `at`. `Read` answers with a variant in a variant.
+priv fn unwrap_variant(mut at: BusCursor) needs { LinuxDesktop } {
+    while LinuxDesktop.kind(mut at) == BUS_VARIANT {
+        let inside = BusCursor {}
+        LinuxDesktop.enter(mut at, mut inside)
+        at = inside
+    }
+}
+
+/// libdbus ends the program if it is told to enter something that holds nothing.
+priv fn enter_array(mut at: BusCursor) -> Option<BusCursor> needs { LinuxDesktop } {
+    if LinuxDesktop.kind(mut at) != BUS_ARRAY { return .None }
+    let inside = BusCursor {}
+    LinuxDesktop.enter(mut at, mut inside)
+    .Some(inside)
+}
+
+priv fn read_number(mut at: BusCursor) -> Option<u32> needs { LinuxDesktop } {
+    if LinuxDesktop.kind(mut at) != BUS_NUMBER { return .None }
+    let number: [u32; 1] = [0]
+    LinuxDesktop.read_number(mut at, mut number)
+    .Some(number[0])
+}
+
+priv fn read_text(mut at: BusCursor) -> Option<str> needs { LinuxDesktop } {
+    let kind = LinuxDesktop.kind(mut at)
+    if kind != BUS_TEXT && kind != BUS_PATH { return .None }
+    let address: [u64; 1] = [0]
+    LinuxDesktop.read_text(mut at, mut address)
+    .Some(text_at(address[0]))
+}
+
+/// Asks the portal for a folder and waits until the user is done. The portal answers twice: at once
+/// with the path of the request, and in the end with a signal from that path. The signal could come
+/// before anyone listens for it, so this listens first, at the path that the request will have.
+priv fn linux_pick_folder(address: Option<str>) -> Option<str> needs { LinuxDesktop } fails { NoDialog } {
+    let bus = open_bus(address)?
+    defer close_bus(bus)
+    let sender = text_or_empty(LinuxDesktop.own_name(bus)).replace(":", "").replace(".", "_")
+    let expected = "/org/freedesktop/portal/desktop/request/$sender/magpie"
+    listen(bus, response_at(expected))?
+    // If the portal dies, its name loses its owner, and no response will ever come.
+    listen(bus, "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.portal.Desktop'")?
+
+    let request = ask_for_folder(bus)?
+    if request != expected { listen(bus, response_at(request))? }
+    loop {
+        let .Some(m) = LinuxDesktop.next_message(bus) else {
+            if LinuxDesktop.wait(bus, -1) == 0 { fail NoDialog { why: "the session ended while the dialog was open" } }
+            continue
+        }
+        defer LinuxDesktop.free_message(m)
+        if LinuxDesktop.is_signal(m, c"org.freedesktop.portal.Request", c"Response") != 0 {
+            let from = text_or_empty(LinuxDesktop.path(m))
+            if from == request || from == expected { return read_response(m)? }
+        } else if LinuxDesktop.is_signal(m, c"org.freedesktop.DBus", c"NameOwnerChanged") != 0 && lost_owner(m) {
+            fail NoDialog { why: "the desktop's portal stopped while the dialog was open" }
+        }
+    }
+}
+
+priv fn response_at(path: str) -> str {
+    "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Request',member='Response',path='$path'"
+}
+
+priv fn listen(bus: Bus, rule: str) needs { LinuxDesktop } fails { NoDialog } {
+    provide { std.mem.Arena } {
+        let r = std.ffi.CStr.from_str(rule) catch { std.Malformed { .. } => fail NoDialog { why: "the desktop's portal gave a path that is none" } }
+        let e = BusError {}
+        LinuxDesktop.add_match(bus, r, mut e)
+        if e.name != 0 { fail bus_failure(mut e) }
+    }
+}
+
+priv fn ask_for_folder(bus: Bus) -> str needs { LinuxDesktop } fails { NoDialog } {
+    let no_memory = NoDialog { why: "there is no memory for a dialog" }
+    let .Some(m) = LinuxDesktop.new_call(PORTAL, PORTAL_PATH, c"org.freedesktop.portal.FileChooser", c"OpenFile") else { fail no_memory }
+    defer LinuxDesktop.free_message(m)
+    let at = BusCursor {}
+    let options = BusCursor {}
+    LinuxDesktop.start_writing(m, mut at)
+    write_text(mut at, c"")
+    write_text(mut at, c"Choose a folder")
+    let _ = LinuxDesktop.open_container(mut at, BUS_ARRAY, .Some(c"{sv}"), mut options)
+    write_option(mut options, c"handle_token", .Text(c"magpie"))
+    write_option(mut options, c"directory", .Yes)
+    let _ = LinuxDesktop.close_container(mut at, mut options)
+
+    let e = BusError {}
+    let .Some(answer) = LinuxDesktop.call(bus, m, -1, mut e) else { fail bus_failure(mut e) }
+    defer LinuxDesktop.free_message(answer)
+    let inside = BusCursor {}
+    let _ = LinuxDesktop.start_reading(answer, mut inside)
+    read_text(mut inside) ?? fail NoDialog { why: "the desktop's portal gave an answer that magpie does not know" }
+}
+
+priv fn write_text(mut at: BusCursor, text: std.ffi.CStr) needs { LinuxDesktop } {
+    let address: [u64; 1] = [text.as_ptr()]
+    let _ = LinuxDesktop.write_text(mut at, BUS_TEXT, address)
+}
+
+@derive(Copy)
+priv enum BusOption { Text(std.ffi.CStr), Yes }
+
+priv fn write_option(mut options: BusCursor, name: std.ffi.CStr, value: BusOption) needs { LinuxDesktop } {
+    let entry = BusCursor {}
+    let variant = BusCursor {}
+    let _ = LinuxDesktop.open_container(mut options, BUS_ENTRY, .None, mut entry)
+    write_text(mut entry, name)
+    match value {
+        .Text(text) => {
+            let _ = LinuxDesktop.open_container(mut entry, BUS_VARIANT, .Some(c"s"), mut variant)
+            write_text(mut variant, text)
+        }
+        .Yes => {
+            let yes: [u32; 1] = [1]
+            let _ = LinuxDesktop.open_container(mut entry, BUS_VARIANT, .Some(c"b"), mut variant)
+            let _ = LinuxDesktop.write_bool(mut variant, BUS_BOOL, yes)
+        }
+    }
+    let _ = LinuxDesktop.close_container(mut entry, mut variant)
+    let _ = LinuxDesktop.close_container(mut options, mut entry)
+}
+
+/// Whether the name in a `NameOwnerChanged` has no owner any more. The third text is the new owner.
+priv fn lost_owner(m: BusMessage) -> bool needs { LinuxDesktop } {
+    let at = BusCursor {}
+    let _ = LinuxDesktop.start_reading(m, mut at)
+    let _ = LinuxDesktop.next(mut at)
+    let _ = LinuxDesktop.next(mut at)
+    read_text(mut at) == .Some("")
+}
+
+priv fn read_response(m: BusMessage) -> Option<str> needs { LinuxDesktop } fails { NoDialog } {
+    let at = BusCursor {}
+    let _ = LinuxDesktop.start_reading(m, mut at)
+    // 1 is "cancelled" and 2 is "ended in another way", which is what closing the window gives.
+    if read_number(mut at) != .Some(0) { return .None }
+    let _ = LinuxDesktop.next(mut at)
+    let results = enter_array(mut at)?
+    while LinuxDesktop.kind(mut results) == BUS_ENTRY {
+        let entry = BusCursor {}
+        LinuxDesktop.enter(mut results, mut entry)
+        if read_text(mut entry) == .Some("uris") {
+            let _ = LinuxDesktop.next(mut entry)
+            unwrap_variant(mut entry)
+            let uris = enter_array(mut entry)?
+            let .Some(uri) = read_text(mut uris) else { return .None }
+            return .Some(path_of_uri(uri)?)
+        }
+        let _ = LinuxDesktop.next(mut results)
+    }
+    .None
+}
+
+priv fn path_of_uri(uri: str) -> str fails { NoDialog } {
+    let elsewhere = NoDialog { why: "the picked folder is not on this machine" }
+    let rest = uri.strip_prefix("file://") catch { NotFound { .. } => fail elsewhere }
+    let local = rest.strip_prefix("localhost") ?? rest
+    if !local.starts_with("/") { fail elsewhere }
+    let path = ""
+    std.url.decode_segment(local, mut path) catch {
+        std.Malformed { .. } => fail NoDialog { why: "the name of the picked folder is not Unicode" }
+    }
+    path
+}

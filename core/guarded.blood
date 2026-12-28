@@ -1,0 +1,122 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+@derive(Copy)
+priv enum Guards {
+    All,
+    Itself,
+    Nothing,
+}
+
+priv struct Place { path: str, guards: Guards }
+
+/// The places of each system. The longest path that holds a folder decides about it. The names for
+/// the Mac and Windows are lower case, and `?` stands for any drive.
+priv const MAC: [Place; 23] = [
+    Place { path: "/", guards: .Itself },
+    Place { path: "/applications", guards: .All },
+    Place { path: "/bin", guards: .All },
+    Place { path: "/cores", guards: .All },
+    Place { path: "/dev", guards: .All },
+    Place { path: "/etc", guards: .All },
+    Place { path: "/home", guards: .All },
+    Place { path: "/library", guards: .All },
+    Place { path: "/net", guards: .All },
+    Place { path: "/network", guards: .All },
+    Place { path: "/opt", guards: .All },
+    Place { path: "/private", guards: .All },
+    Place { path: "/private/tmp", guards: .Nothing },
+    Place { path: "/private/var/folders", guards: .Nothing },
+    Place { path: "/sbin", guards: .All },
+    Place { path: "/system", guards: .All },
+    Place { path: "/system/volumes/data/users", guards: .Itself },
+    Place { path: "/system/volumes/data/volumes", guards: .Itself },
+    Place { path: "/users", guards: .Itself },
+    Place { path: "/usr", guards: .All },
+    Place { path: "/var", guards: .All },
+    Place { path: "/var/folders", guards: .Nothing },
+    Place { path: "/volumes", guards: .Itself },
+]
+
+priv const LINUX: [Place; 27] = [
+    Place { path: "/", guards: .Itself },
+    Place { path: "/bin", guards: .All },
+    Place { path: "/boot", guards: .All },
+    Place { path: "/dev", guards: .All },
+    Place { path: "/etc", guards: .All },
+    Place { path: "/gnu", guards: .All },
+    Place { path: "/home", guards: .Itself },
+    Place { path: "/lib", guards: .All },
+    Place { path: "/lib32", guards: .All },
+    Place { path: "/lib64", guards: .All },
+    Place { path: "/libx32", guards: .All },
+    Place { path: "/nix", guards: .All },
+    Place { path: "/opt", guards: .All },
+    Place { path: "/ostree", guards: .All },
+    Place { path: "/proc", guards: .All },
+    Place { path: "/run", guards: .All },
+    Place { path: "/run/media", guards: .Itself },
+    Place { path: "/run/user", guards: .Itself },
+    Place { path: "/sbin", guards: .All },
+    Place { path: "/snap", guards: .All },
+    Place { path: "/sys", guards: .All },
+    Place { path: "/sysroot", guards: .All },
+    Place { path: "/usr", guards: .All },
+    Place { path: "/var", guards: .All },
+    Place { path: "/var/home", guards: .Itself },
+    Place { path: "/var/mnt", guards: .Nothing },
+    Place { path: "/var/tmp", guards: .Nothing },
+]
+
+priv const WINDOWS: [Place; 14] = [
+    Place { path: "c:/", guards: .Itself },
+    Place { path: "?:/$$recycle.bin", guards: .All },
+    Place { path: "c:/boot", guards: .All },
+    Place { path: "c:/efi", guards: .All },
+    Place { path: "c:/perflogs", guards: .All },
+    Place { path: "?:/program files", guards: .All },
+    Place { path: "?:/program files (arm)", guards: .All },
+    Place { path: "?:/program files (x86)", guards: .All },
+    Place { path: "?:/programdata", guards: .All },
+    Place { path: "c:/recovery", guards: .All },
+    Place { path: "?:/system volume information", guards: .All },
+    Place { path: "?:/users", guards: .Itself },
+    Place { path: "?:/windows", guards: .All },
+    Place { path: "?:/windows.old", guards: .All },
+]
+
+/// Whether `root` holds the operating system itself. magpie refuses to sort such a folder, and also
+/// one whose path does not say where it is, because it does not start at a root or a drive.
+pub fn guarded(root: str, system: System) -> bool {
+    match system {
+        .Mac => !std.path.is_abs(root) || guards(MAC, std.text.lower(std.path.normalize(root))),
+        .Linux => !std.path.is_abs(root) || guards(LINUX, std.path.normalize(root)),
+        .Windows => {
+            let start = std.path.parse_win_prefix(root)
+            match start.kind {
+                .DriveAbs | .VerbatimDrive => {
+                    let below = std.path.normalize("/${root[start.root_end..]}".replace("\\", "/"))
+                    guards(WINDOWS, std.text.lower("${root[start.prefix_end - 2..start.prefix_end]}$below"))
+                },
+                .Unc | .VerbatimUnc | .Verbatim => false,
+                .Relative | .Rooted | .DriveRel | .Device => true,
+            }
+        },
+    }
+}
+
+/// Whether the place in `places` that is nearest to `path` guards it.
+priv fn guards(places: [Place], path: str) -> bool {
+    let nearest: u64 = 0
+    let answer = false
+    for p in places {
+        let place = if p.path.starts_with("?") { "${path[0..1]}${p.path[1..]}" } else { p.path }
+        if path != place && !std.path.is_under_in(.Posix, path, place) { continue }
+        if place.len() < nearest { continue }
+        nearest = place.len()
+        answer = p.guards is .All || (p.guards is .Itself && path == place)
+    }
+    answer
+}

@@ -1,0 +1,151 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+/// The log of a run. Each line is one `Line` as JSON, and is written before the operation that it
+/// is about, so a line without a `Failed` after it says that its operation took place. Only a last
+/// line without a `Done` is uncertain, because the program died, maybe between the line and the
+/// operation. The disk settles that one, and the next `Undo` line writes down how.
+namespace core
+
+/// The log holds something that magpie did not write, or that a newer version did. Nothing in it
+/// can be undone.
+pub const DAMAGED: LogFailed = LogFailed { why: .Other(0) }
+
+priv type Version = u64 where self == 1
+
+@derive(Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "snake_case", deny_unknown_fields)
+priv enum Line {
+    Run { version: Version, root: str, at: i64 },
+    Make { folder: Name },
+    /// `low` and `high` are the identity of the file. The volume is left out, because a drive can
+    /// get another number each time it is mounted.
+    Move { from: Below, to: Below, low: u64, high: u64 },
+    /// The operation of the line before did not take place.
+    Failed,
+    /// The run or the undo ended here, and the operation of the line before took place.
+    Done,
+    /// An undo starts here. `happened` says whether the last operation before it took place.
+    Undo { happened: bool },
+    /// The file of the `step`th operation that took place, counted from 0, goes back to `to`.
+    Back { step: u64, to: Below, low: u64, high: u64 },
+}
+
+/// The line as text. It is plain ASCII, so whatever a name holds, a line is one line, and a line
+/// that was cut off is still text.
+priv fn text_of(line: Line) -> str {
+    // The output that is too long for `max_output` comes on one line, and only this function of
+    // `std.json` can write in ASCII.
+    std.json.encode_pretty_with(line, .{ max_output: 1, escape_non_ascii: true })
+}
+
+priv fn back(step: u64, to: str, id: Identity) -> Line { .Back { step, to: Below(to.clone()), low: id.low, high: id.high } }
+
+@derive(Eq, Hash)
+priv struct Step {
+    /// Where the file was, or `None` for a folder that magpie made.
+    from: Option<str>
+    to: str
+    before: Option<u64> = .None
+    left: bool = true
+}
+
+@derive(Copy, Eq)
+priv enum Part { Run, Undo, Ended }
+
+priv struct Past {
+    root: str
+    at: i64
+    steps: Vec<Step> = []
+    /// The last operation, if nothing says whether it took place.
+    open: Option<Line> = .None
+    arrivals: Map<str, u64> = Map.new()
+    part: Part = .Run
+}
+
+priv fn read_log(text: str) -> Option<Past> fails { LogFailed } {
+    let lines = [read_line(piece)? for piece in std.text.split(text, "\n") if piece != ""]
+    if lines.len() == 0 || (lines.len() == 1 && lines[0] is .None) { return .None }
+    let .Some(.Run { root, at, .. }) = lines[0] else { fail DAMAGED }
+    if !is_whole(root) { fail DAMAGED }
+    let past = Past { root: root.clone(), at }
+    let cut = false
+    for i in 1..lines.len() {
+        let .Some(line) = lines[i] else {
+            cut = true
+            continue
+        }
+        // Only the program's death cuts a line off, and after that an undo is all that can follow.
+        if cut && !(line is .Undo(_)) { fail DAMAGED }
+        cut = false
+        hear(mut past, line)?
+    }
+    .Some(past)
+}
+
+priv fn read_line(text: str) -> Option<Line> fails { LogFailed } {
+    match (try std.json.decode<Line>(text)) {
+        .Ok(line) => .Some(line),
+        .Err(_) => {
+            let cursor = std.json.Cursor.new(text)
+            let whole = (try cursor.skip_value()) is .Ok(_)
+            if whole { fail DAMAGED } else { .None }
+        },
+    }
+}
+
+priv fn hear(mut past: Past, line: Line) fails { LogFailed } {
+    let open = past.open.take()
+    match line {
+        .Run { .. } => fail DAMAGED,
+        .Failed => if open is .None { fail DAMAGED },
+        .Undo(happened) => {
+            if happened && open is .Some(last) { settle(mut past, last) }
+            past.part = .Undo
+        },
+        .Done => {
+            if open is .Some(last) { settle(mut past, last) }
+            if past.part is .Ended { fail DAMAGED }
+            past.part = .Ended
+        },
+        .Make { .. } | .Move { .. } | .Back { .. } => {
+            if open is .Some(last) { settle(mut past, last) }
+            if !is_possible(past, line) { fail DAMAGED }
+            past.open = .Some(line.clone())
+        },
+    }
+}
+
+priv fn is_possible(past: Past, line: Line) -> bool {
+    match line {
+        .Make(folder) => past.part is .Run && is_inside(past.root, folder),
+        .Move { from, to, .. } => past.part is .Run && is_inside(past.root, from) && is_inside(past.root, to),
+        .Back { step, to, .. } =>
+            past.part is .Undo && step < past.steps.len() && past.steps[step].left && past.steps[step].from is .Some(_) && is_inside(past.root, to),
+        _ => false,
+    }
+}
+
+priv fn settle(mut past: Past, line: Line) {
+    match line {
+        .Make(folder) => past.steps.push(Step { from: .None, to: folder.clone() }),
+        .Move { from, to, .. } => {
+            let old: str = from.clone()
+            let new: str = to.clone()
+            past.steps.push(Step { before: past.arrivals.get_cloned(old), from: .Some(old), to: new.clone() })
+            past.arrivals.insert(new, past.steps.len() - 1)
+        },
+        .Back { step, to, .. } => {
+            let now: str = to.clone()
+            past.steps[step].left = false
+            if past.steps[step].before is .Some(before) { past.steps[before].to = now }
+        },
+        .Run { .. } | .Failed | .Done | .Undo(_) => (),
+    }
+}
+
+priv fn files_left(past: Past) -> u64 {
+    let n: u64 = 0
+    for step in past.steps { if step.left && step.from is .Some(_) && step.before is .None { n += 1 } }
+    n
+}

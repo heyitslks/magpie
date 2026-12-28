@@ -1,0 +1,173 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+/// The protocol between the log and the disk, checked in every order of runs, undos, crashes and
+/// files that somebody else puts in the way. The model has no second description of the protocol
+/// that could drift from the program: its steps are `sort` and `undo` themselves.
+namespace core
+
+@derive(Eq, Hash)
+priv struct Scene {
+    things: Vec<(str, u64, u64, bool)>
+    log: Option<str>
+    theirs: Vec<(u64, str)>
+    crashes: u64
+    strangers: u64
+    last: Last = .Nothing
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Last { Nothing, Died, Ran, Undone { failed: u64 }, Unreadable }
+
+@derive(Copy, Eq, Show)
+priv enum Act {
+    Sort,
+    Undo,
+    Crash { undo: bool, before: u64, cut: Cut },
+    Block { name: u64 },
+    Snatch { undo: bool, before: u64 },
+}
+
+priv const CORNERS: [str; 5] = ["png/a.png", "other/other", "a.png", "other (1)", "other"]
+
+@derive(Copy)
+priv struct Protocol {
+    steady: bool
+    flaw: Flaw = .None
+    crashes: u64 = 2
+    strangers: u64 = 1
+}
+
+priv const FILES: [str; 3] = ["a.png", "in/a.png", "other"]
+
+priv fn world_of(m: Protocol, s: Scene) -> World {
+    let w = World.on(Manners { steady: m.steady })
+    w.flaw = m.flaw
+    let fresh = 1000 * (1 + m.crashes - s.crashes) + 100 * (m.strangers - s.strangers)
+    for thing in s.things {
+        let (dir, name) = parted(thing.0)
+        let at = w.add(.Some(if dir == "" { 0 } else { w.at(dir) }), name, if thing.3 { .Folder } else { .File })
+        w.things[at].token = thing.1
+        w.things[at].id = if m.steady { thing.2 } else { fresh + thing.1 }
+    }
+    w.next = if m.steady { 100 + s.things.len() + 10 * s.crashes + s.strangers } else { fresh + 50 }
+    w.log = s.log.clone()
+    w.theirs = s.theirs.clone()
+    w
+}
+
+priv fn scene_of(w: World, before: Scene, last: Last) -> Scene {
+    Scene {
+        things: [(spot.path.clone(), spot.token, w.things[w.at(spot.path)].id, spot.kind is .Folder) for spot in w.tree()],
+        log: w.log.clone(), theirs: w.theirs.clone(), crashes: before.crashes, strangers: before.strangers, last,
+    }
+}
+
+priv fn start_of(m: Protocol) -> Scene {
+    let empty = Scene { things: [], log: .None, theirs: [], crashes: m.crashes, strangers: m.strangers }
+    scene_of(World.on(Manners { steady: m.steady }).with([path.clone() for path in FILES]), empty, .Nothing)
+}
+
+priv fn run(mut w: World, undo: bool) -> Last {
+    if undo {
+        match (try w.undo()) { .Ok(report) => .Undone(report.failed), .Err(why) => if why.why is .Other(0) { .Unreadable } else { .Died } }
+    } else {
+        let .Ok(p) = (try w.plan(true)) else { return .Died }
+        if (try w.sort(p)) is .Ok(_) { .Ran } else { .Died }
+    }
+}
+
+impl verify.Model<Scene, Act> for Protocol {
+    fn init(m: Self, mut out: Vec<Scene>) { out.push(start_of(m)) }
+
+    fn actions(m: Self, s: Scene, mut out: Vec<Act>) {
+        if s.last is .Unreadable { return }
+        // A run comes first. After it there are undos, until one of them gets to its end.
+        let undo = !(s.last is .Nothing)
+        if s.last is .Undone(_) { return }
+        out.push(if undo { .Undo } else { .Sort })
+        let whole = world_of(m, s)
+        let _ = run(mut whole, undo)
+        for before in 0..whole.changes {
+            if s.crashes > 0 { for cut in [Cut.Clean, .Half, .Unended] { out.push(.Crash { undo, before, cut }) } }
+            if s.strangers > 0 { out.push(.Snatch { undo, before }) }
+        }
+        // What others put there before the run, the run sorts as well.
+        if undo && s.strangers > 0 { for name in 0..CORNERS.len() { out.push(.Block(name)) } }
+    }
+
+    fn step(m: Self, s: Scene, act: Act) -> Option<Scene> {
+        let w = world_of(m, s)
+        let to = s.clone()
+        let last: Last = match act {
+            .Sort => run(mut w, false),
+            .Undo => run(mut w, true),
+            .Crash { undo, before, cut } => {
+                w.stop_after((before, cut))
+                let _ = run(mut w, undo)
+                to.crashes -= 1
+                .Died
+            },
+            .Snatch { undo, before } => {
+                w.thief = .Some(before)
+                to.strangers -= 1
+                run(mut w, undo)
+            },
+            .Block(name) => {
+                w.thief = .Some(w.changes)
+                if w.find(full(w.root(), CORNERS[name])) is .Some(_) || (try w.steal(full(w.root(), CORNERS[name]), .File)) is .Err(_) { return .None }
+                to.strangers -= 1
+                s.last
+            },
+        }
+        .Some(scene_of(w, to, last))
+    }
+
+    fn check(m: Self, s: Scene, mut bad: Vec<verify.FailureId>) {
+        let w = world_of(m, s)
+        let before = world_of(m, start_of(m)).tree()
+        let known = w.tree()
+        if !w.has_all(before) || !s.theirs.all({ file => known.any({ spot => spot.token == file.0 }) }) { broke(mut bad, "no file is lost") }
+        // A crash can leave a file under each of the two names of the last operation. Where
+        // identities change, nothing tells whose the file under the old name is, so it counts as
+        // the one that moves.
+        if m.steady && !w.is_theirs_untouched() { broke(mut bad, "the files of others stay") }
+        match s.last {
+            .Unreadable => broke(mut bad, "magpie can read its own log"),
+            .Undone(failed) => {
+                if failed > 0 || !((try w.last_run()) is .Ok(.None)) { broke(mut bad, "an undo leaves nothing undone") }
+                let home = before.all({ spot => parted(w.path(spot.token)).0 == parted(spot.path).0 })
+                if (m.steady && !home) || (s.theirs.len() == 0 && !w.is_back(before)) { broke(mut bad, "an undo puts everything back") }
+            },
+            _ => (),
+        }
+    }
+}
+
+priv fn broke(mut bad: Vec<verify.FailureId>, sentence: str) { bad.push(verify.FailureId.invariant(sentence, .Custom("property"))) }
+
+impl verify.Named<Act> for Protocol { fn action_name(_m: Self, act: Act) -> str { "$act" } }
+
+priv fn judge(m: Protocol) -> verify.Proof<Act> {
+    verify.spec<Protocol, Scene, Act>(m).try_explore(verify.ExploreOptions { name: "log" }).verdict.clone()
+}
+
+test "no order of crashes and of files in the way loses a file, where identities last" {
+    judge(Protocol { steady: true, strangers: 2 }).assert_proved()
+}
+
+test "no order of crashes and of files in the way loses a file, where identities change" {
+    judge(Protocol { steady: false, strangers: 2 }).assert_proved()
+}
+
+priv fn caught(flaw: Flaw, by: str) -> verify.BreakVerdict {
+    verify.breaks("$flaw", judge(Protocol { steady: true, flaw }), op: .Some(by.clone()))
+}
+
+test "each planted mistake in the log breaks what it is there for" {
+    verify.assert_all_break([
+        caught(.LateLine, "an undo puts everything back"), caught(.NoFailed, "the files of others stay"),
+        caught(.NoBack, "an undo leaves nothing undone"), caught(.NoUndo, "magpie can read its own log"),
+        caught(.WrongUndo, "an undo puts everything back"),
+    ])
+}

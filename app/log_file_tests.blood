@@ -1,0 +1,210 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+priv fn log_in(root: str) -> str {
+    match std.os.target() {
+        .Windows => "$root\\Magpie\\last-run.log"
+        .MacOs => "$root/Library/Application Support/Magpie/last-run.log"
+        _ => "$root/.local/state/magpie/last-run.log"
+    }
+}
+
+priv fn home(root: str) -> std.sys.EnvMap fails { std.Malformed } {
+    std.sys.EnvMap.from([("HOME", root.clone()), ("LOCALAPPDATA", root.clone())])?
+}
+
+test "the log outlives the magpie that wrote it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("log")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        provide { std.sys.Env.Fixed(home(root)?), Log.Live } {
+            assert core.Log.read()? is .None
+            core.Log.clear()?
+            core.Log.start()?
+            assert core.Log.read()? == .Some("")
+            core.Log.add("one")?
+            core.Log.add("\"zwei\", 写真 🐦‍⬛")?
+        }
+        provide { std.sys.Env.Fixed(home(root)?), Log.Live } {
+            assert core.Log.read()? == .Some("one\n\"zwei\", 写真 🐦‍⬛\n")
+            core.Log.add("")?
+            core.Log.add("three")?
+            assert core.Log.read()? == .Some("one\n\"zwei\", 写真 🐦‍⬛\n\nthree\n")
+            assert core.Log.read()? == .Some(std.sys.Fs.read_text(log_in(root))?)
+            core.Log.start()?
+            assert core.Log.read()? == .Some("")
+            core.Log.clear()?
+        }
+        provide { std.sys.Env.Fixed(home(root)?), Log.Live } {
+            assert core.Log.read()? is .None
+        }
+    }
+}
+
+test "a second magpie can read the log, but not change it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("log")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let taken: Result<(), core.LogFailed> = .Err(core.LogFailed { why: .Taken })
+        provide { std.sys.Env.Fixed(home(dir.path())?), Log.Live } {
+            core.Log.start()?
+            core.Log.add("one")?
+            provide { std.sys.Env.Fixed(home(dir.path())?), Log.Live } {
+                assert (try core.Log.start()) == taken
+                assert (try core.Log.add("two")) == taken
+                assert (try core.Log.clear()) == taken
+                assert core.Log.read()? == .Some("one\n")
+            }
+            core.Log.add("three")?
+            core.Log.clear()?
+            provide { std.sys.Env.Fixed(home(dir.path())?), Log.Live } {
+                assert (try core.Log.start()) == taken
+                assert core.Log.read()? is .None
+            }
+        }
+        provide { std.sys.Env.Fixed(home(dir.path())?), Log.Live } {
+            core.Log.start()?
+            core.Log.add("four")?
+            assert core.Log.read()? == .Some("four\n")
+        }
+    }
+}
+
+test "a magpie that found the log taken gets it once it is free" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("log")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { std.sys.Env.Fixed(home(dir.path())?), Log.Live } {
+            core.Log.start()?
+            core.Log.clear()?
+        }
+        let other = std.os.open("${log_in(dir.path())}.lock", std.os.O_RDWR, 0)?
+        defer std.os.close_quiet(move other)
+        std.os.flock(other, .ExclusiveNonBlocking)?
+        provide { std.sys.Env.Fixed(home(dir.path())?), Log.Live } {
+            assert (try core.Log.start()) == .Err(core.LogFailed { why: .Taken })
+            std.os.flock(other, .Unlock)?
+            core.Log.start()?
+            core.Log.add("one")?
+            assert core.Log.read()? == .Some("one\n")
+        }
+    }
+}
+
+test "without a log, a line is refused rather than lost" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("log")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { std.sys.Env.Fixed(home(dir.path())?), Log.Live } {
+            assert (try core.Log.add("one")) == .Err(core.LogFailed { why: .Gone })
+            core.Log.start()?
+            core.Log.clear()?
+            assert (try core.Log.add("one")) == .Err(core.LogFailed { why: .Gone })
+            assert core.Log.read()? is .None
+            core.Log.start()?
+            std.os.unlink(log_in(dir.path()))?
+            assert (try core.Log.add("one")) == .Err(core.LogFailed { why: .Gone })
+        }
+    }
+}
+
+test "the log is read as it stands, even if its last line was cut off" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("log")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        provide { std.sys.Env.Fixed(home(root)?), Log.Live } {
+            core.Log.start()?
+        }
+        std.sys.write_text(log_in(root), "one\ntw")?
+        provide { std.sys.Env.Fixed(home(root)?), Log.Live } {
+            assert core.Log.read()? == .Some("one\ntw")
+            core.Log.add("")?
+            assert core.Log.read()? == .Some("one\ntw\n")
+        }
+        provide { std.sys.Env.Fixed(home(root)?), Log.Live } {
+            std.sys.Fs.write(log_in(root), [0xFF, 0xFE])?
+            assert (try core.Log.read()) == .Err(core.LogFailed { why: .Other { code: 0 } })
+        }
+    }
+}
+
+test "a long log keeps every line" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("log")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { std.sys.Env.Fixed(home(dir.path())?), Log.Live } {
+            core.Log.start()?
+            let want = ""
+            for i in 0u64..600 {
+                let line = "$i of a line that is as long as the two paths that magpie writes into every line of its log, /Users/someone/Downloads/holiday.jpg"
+                core.Log.add(line)?
+                want.push("$line\n")
+            }
+            assert want.len > 65536
+            assert core.Log.read()? == .Some(want)
+        }
+    }
+}
+
+test "without a folder of the user, there is no log" {
+    provide { std.sys.Host, std.os.Libc } {
+        provide { std.sys.Env.Empty, Log.Live } {
+            assert (try core.Log.start()) == .Err(core.LogFailed { why: .Gone })
+            assert (try core.Log.read()) == .Err(core.LogFailed { why: .Gone })
+        }
+    }
+}
+
+@target(os: "macos", os: "linux")
+test "only the user can read the log" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("log")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = log_in(dir.path())
+        provide { std.sys.Env.Fixed(home(dir.path())?), Log.Live } {
+            core.Log.start()?
+            assert std.sys.stat_mode(std.os.lstat(path)?).to_u32() & 0x1FF == 0x180
+            assert std.sys.stat_mode(std.os.lstat(std.path.parent(path)?)?).to_u32() & 0x1FF == 0x1C0
+        }
+    }
+}
+
+@target(os: "macos", os: "linux")
+test "a log that cannot be written is denied" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("log")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        // Nothing is denied to root.
+        if run("id", ["-u"])?.trim() == "0" { return }
+        let path = log_in(dir.path())
+        provide { std.sys.Env.Fixed(home(dir.path())?), Log.Live } {
+            core.Log.start()?
+        }
+        let _ = run("chmod", ["400", path.clone()])?
+        provide { std.sys.Env.Fixed(home(dir.path())?), Log.Live } {
+            assert (try core.Log.add("one")) == .Err(core.LogFailed { why: .Denied })
+            assert (try core.Log.start()) == .Err(core.LogFailed { why: .Denied })
+        }
+    }
+}
+
+@target(os: "linux")
+test "the log follows XDG_STATE_HOME if that is a whole path" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("log")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        provide { std.sys.Env.Fixed(home(root)?.set("XDG_STATE_HOME", "$root/state")?), Log.Live } {
+            core.Log.start()?
+            assert std.sys.Fs.exists("$root/state/magpie/last-run.log")?
+        }
+        provide { std.sys.Env.Fixed(home(root)?.set("XDG_STATE_HOME", "state")?), Log.Live } {
+            core.Log.start()?
+            assert std.sys.Fs.exists(log_in(root))?
+        }
+    }
+}

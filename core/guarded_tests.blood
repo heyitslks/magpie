@@ -1,0 +1,56 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+priv fn assert_guarded(system: System, want: bool, roots: [str]) needs { std.test.Asserts } {
+    for root in roots { std.test.assert_eq("$system $root", guarded(root, system), want) }
+}
+
+test "the folders of macOS are guarded, with everything in them" {
+    assert_guarded(.Mac, true, [
+        "/", "//", "/System", "/System/Library/Fonts", "/Library", "/Library/", "/Applications", "/Applications/Safari.app",
+        "/usr", "/usr/local/bin", "/bin", "/sbin", "/etc", "/dev", "/private", "/private/etc", "/private/var/db", "/var/log",
+        "/opt/homebrew", "/Volumes", "/Users", "/applications", "/SYSTEM/library", "/Users/ada/../../Library", "/./etc",
+    ])
+}
+
+test "the folders of people on macOS are not guarded" {
+    assert_guarded(.Mac, false, [
+        "/Users/ada", "/Users/ada/Downloads", "/Users/ada/Library/Mobile Documents/com~apple~CloudDocs", "/Users/ada/Applications",
+        "/Volumes/STICK", "/Volumes/STICK/System", "/tmp", "/tmp/a", "/private/tmp", "/private/tmp/a", "/private/var/folders/x1/T/a",
+        "/System/Volumes/Data/Users/ada", "/Librarys", "/etcetera", "/data",
+    ])
+}
+
+test "the folders of Windows are guarded on every drive, whichever slash and case the path uses" {
+    assert_guarded(.Windows, true, [
+        "C:\\", "C:/", "c:\\", "C:\\\\", "C:\\Windows", "C:\\Windows\\System32\\drivers", "c:/windows/system32", "C:\\WINDOWS\\",
+        "C:\\Program Files", "C:\\Program Files (x86)\\Steam", "C:\\ProgramData\\x", "C:\\Users", "D:\\Windows", "D:\\Program Files\\x",
+        "D:\\$$RECYCLE.BIN", "\\\\?\\C:\\Windows", "\\\\?\\c:\\", "C:\\Users\\ada\\..\\..\\Windows",
+    ])
+}
+
+test "the folders of people on Windows are not guarded" {
+    assert_guarded(.Windows, false, [
+        "C:\\Users\\ada", "C:/Users/ada/Downloads", "C:\\Photos", "D:\\", "D:/", "E:\\Photos", "C:\\Windows Photos", "D:\\boot",
+        "\\\\nas\\share", "\\\\nas\\share\\Windows", "\\\\?\\D:\\Photos",
+    ])
+}
+
+test "the folders of Linux are guarded, and its names keep their case" {
+    assert_guarded(.Linux, true, [
+        "/", "/usr", "/usr/share/x", "/etc", "/boot/efi", "/var", "/var/lib/x", "/home", "/run", "/run/systemd", "/run/media", "/proc/1",
+        "/opt/x", "/var/home", "/nix/store", "/lib64", "/snap/x",
+    ])
+    assert_guarded(.Linux, false, [
+        "/home/ada", "/home/ada/Downloads", "/run/media/ada", "/run/media/ada/STICK", "/media", "/media/ada/STICK", "/mnt", "/mnt/x",
+        "/var/home/ada", "/tmp", "/tmp/x", "/run/user/1000/doc/x", "/srv/x", "/Usr", "/USR/share",
+    ])
+}
+
+test "a path that does not say where it is counts as guarded" {
+    assert_guarded(.Mac, true, ["", ".", "Downloads", "../x"])
+    assert_guarded(.Linux, true, ["", "Downloads"])
+    assert_guarded(.Windows, true, ["", "C:", "C:Photos", "\\Photos", "/Photos", "Photos", "\\\\.\\C:\\Photos"])
+}

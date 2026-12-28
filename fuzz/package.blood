@@ -1,0 +1,6 @@
+Package {
+    name: "fuzz"
+    caps: []
+    deps: [Dep { name: "core", source: .Workspace }]
+    ffi: Ffi { symbols: ["magpie_fuzz_*"] }
+}

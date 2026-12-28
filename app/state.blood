@@ -1,0 +1,339 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+@derive(Copy, Eq, Show)
+pub enum Action { Choose, Subfolders, Sort, Undo, Stop }
+
+@derive(Copy, Eq, Show)
+pub enum Step { Up, Down, PageUp, PageDown, Top, Bottom }
+
+@derive(Eq, Show)
+pub struct Shown { pub root: str, pub groups: Vec<core.Group> }
+
+@derive(Eq, Show)
+pub enum News {
+    PutBack { root: str, report: core.Report }
+    /// Another magpie has the log, so nothing moved.
+    Busy
+    Changed
+}
+
+@derive(Copy, Eq, Show)
+pub enum Refusal {
+    System
+    Closed { why: core.Refused }
+}
+
+/// Where magpie is. A phase that waits for the worker has the ticket of its job, and only the
+/// answer with that ticket counts.
+@derive(Eq, Show)
+pub enum Phase {
+    Start
+    Looking { shown: Shown, ticket: u64, seen: u64, news: Option<News> }
+    Ready { plan: core.Plan, news: Option<News> }
+    Sorting { shown: Shown, ticket: u64, done: u64, all: u64, stopping: bool }
+    /// `of` is the folder of the run, which need not be the one on screen.
+    Undoing { shown: Shown, of: str, ticket: u64, done: u64, all: u64, stopping: bool }
+    Done { shown: Shown, all: u64, report: core.Report }
+    Refused { root: str, why: Refusal, news: Option<News> }
+    Halted { shown: Shown, why: core.Refused }
+}
+
+@derive(Eq, Show)
+pub enum Last {
+    Unknown
+    None
+    Run { run: core.LastRun, at: Option<std.time.DateTime> }
+    Unreadable { why: core.Refused }
+}
+
+@derive(Eq, Show)
+pub enum Dialog { Shut, Open, Failed { why: str } }
+
+@derive(Eq, Show)
+pub struct State {
+    pub system: core.System
+    pub look: Look
+    pub now: Option<std.time.DateTime> = .None
+    pub glancing: bool = false
+    pub subfolders: bool = false
+    pub last: Last = .Unknown
+    pub dialog: Dialog = .Shut
+    pub phase: Phase = .Start
+    pub tickets: u64 = 0
+    /// From when on the buttons of the footer work, by the clock of `update`.
+    pub settled: u64 = 0
+}
+
+pub enum Msg {
+    Given { folder: str }
+    Do { what: Action }
+    Picked { folder: Option<str> }
+    NoDialog { why: str }
+    Poll
+    Glance
+    Seen { look: Look, now: Option<std.time.DateTime> }
+    Resized
+    Scroll { step: Step }
+    Remembered { last: Last }
+    Counted { ticket: u64, done: u64 }
+    Found { ticket: u64, plan: Result<core.Plan, core.Refused> }
+    Ran { ticket: u64, report: Result<core.Report, core.LogFailed>, last: Last }
+    Changed { ticket: u64, last: Last }
+}
+
+/// What the worker does. It drops a job whose ticket is no longer wanted.
+pub enum Job {
+    Recall
+    Look { ticket: u64, root: str, subfolders: bool }
+    Sort { ticket: u64, plan: core.Plan }
+    /// Take back `run`, or nothing if that is not the last run any more.
+    Undo { ticket: u64, run: core.LastRun }
+}
+
+pub enum Order {
+    Pick
+    Glance
+    Scroll { step: Step }
+    Collect
+    Stop
+    Work { job: Job }
+}
+
+pub fn State.root(s: State) -> Option<str> {
+    match s.phase {
+        .Start => .None
+        .Ready { plan, .. } => .Some(plan.root.clone())
+        .Refused { root, .. } => .Some(root.clone())
+        .Looking { shown, .. } | .Sorting { shown, .. } | .Undoing { shown, .. } | .Done { shown, .. } | .Halted { shown, .. } => .Some(shown.root.clone())
+    }
+}
+
+pub fn State.groups(s: State) -> Vec<core.Group> {
+    match s.phase {
+        .Start | .Refused { .. } => []
+        .Ready { plan, .. } => plan.groups.clone()
+        .Looking { shown, .. } | .Sorting { shown, .. } | .Undoing { shown, .. } | .Done { shown, .. } | .Halted { shown, .. } => shown.groups.clone()
+    }
+}
+
+pub fn State.news(s: State) -> Option<News> {
+    match s.phase {
+        .Looking { news, .. } | .Ready { news, .. } | .Refused { news, .. } => news.clone()
+        _ => .None
+    }
+}
+
+pub fn State.running(s: State) -> bool { s.phase is .Sorting { .. } | .Undoing { .. } }
+
+pub fn State.waiting(s: State) -> bool {
+    s.running() || s.phase is .Looking { .. } || s.last is .Unknown || s.dialog is .Open || s.glancing
+}
+
+/// Whether the user can do `what` now, apart from the moment in which `update` ignores the buttons
+/// of the footer. An open dialog takes the window with it on every system, so
+/// that no folder arrives in the middle of a run.
+pub fn State.allows(s: State, what: Action) -> bool {
+    match what {
+        .Stop => s.phase is .Sorting { stopping: false, .. } | .Undoing { stopping: false, .. }
+        _ if s.running() || s.dialog is .Open => false
+        .Choose => true
+        .Subfolders => !(s.phase is .Start)
+        .Sort => s.phase is .Ready { plan, .. } && plan.moves.len() > 0
+        .Undo => s.last is .Run { .. }
+    }
+}
+
+/// How long the buttons of the footer do nothing after one of them changed, in nanoseconds.
+pub const SETTLE: u64 = 500000000
+
+/// The next state, and what has to be done for it. `at` is when `m` came, in nanoseconds of a clock
+/// that never goes back.
+///
+/// For `SETTLE` after a button of the footer changed what it does, all of them ignore the user:
+/// they trade places, and the second half of a double click was meant for what was there before.
+pub fn State.update(mut s: State, move m: Msg, at: u64) -> Option<Order> {
+    let before = s.offer()
+    let order = s.take(move m, at)
+    if s.offer() != before { s.settled = at + SETTLE }
+    order
+}
+
+/// Which buttons of the footer are on. No button changes from one plan, run or job to another
+/// without being off in between, so this changes whenever a click would do something else.
+priv fn State.offer(s: State) -> (bool, bool, bool) { (s.allows(.Sort), s.allows(.Stop), s.allows(.Undo)) }
+
+priv fn State.heeds(s: State, what: Action, at: u64) -> bool {
+    match what {
+        .Choose | .Subfolders => true
+        .Sort | .Stop | .Undo => at >= s.settled
+    }
+}
+
+priv fn State.take(mut s: State, move m: Msg, at: u64) -> Option<Order> {
+    match move m {
+        .Given { folder } => if s.allows(.Choose) { .Some(s.look_through(move folder, [], .None)) } else { .None }
+        .Do { what } => if s.allows(what) && s.heeds(what, at) { s.act(what) } else { .None }
+        .Picked { folder } => {
+            if !(s.dialog is .Open) { return .None }
+            s.dialog = .Shut
+            match move folder {
+                .Some(root) => .Some(s.look_through(move root, [], .None))
+                .None => .None
+            }
+        }
+        .NoDialog { why } => {
+            if s.dialog is .Open { s.dialog = .Failed { why: move why } }
+            .None
+        }
+        .Poll => .Some(.Collect)
+        .Glance => {
+            if s.glancing { return .None }
+            s.glancing = true
+            .Some(.Glance)
+        }
+        .Seen { look, now } => {
+            s.glancing = false
+            s.look = look
+            s.now = now
+            .None
+        }
+        .Resized => .None
+        .Scroll { step } => .Some(.Scroll { step })
+        .Remembered { last } => {
+            if s.last is .Unknown { s.last = move last }
+            .None
+        }
+        .Counted { ticket, done } => {
+            s.phase = std.mem.replace(mut s.phase, .Start).counted(ticket, done)
+            .None
+        }
+        .Found { ticket, plan } => {
+            s.found(ticket, move plan)
+            .None
+        }
+        .Ran { ticket, report, last } => s.ran(ticket, move report, move last)
+        .Changed { ticket, last } => s.changed(ticket, move last)
+    }
+}
+
+priv fn Phase.counted(move p: Phase, ticket: u64, n: u64) -> Phase {
+    match move p {
+        .Looking { shown, ticket: mine, news, .. } if mine == ticket => .Looking { shown, ticket, seen: n, news }
+        .Sorting { shown, ticket: mine, all, stopping, .. } if mine == ticket => .Sorting { shown, ticket, done: n, all, stopping }
+        .Undoing { shown, of, ticket: mine, all, stopping, .. } if mine == ticket => .Undoing { shown, of, ticket, done: n, all, stopping }
+        other => move other
+    }
+}
+
+priv fn State.act(mut s: State, what: Action) -> Option<Order> {
+    s.dialog = .Shut
+    match what {
+        .Choose => {
+            s.dialog = .Open
+            .Some(.Pick)
+        }
+        .Subfolders => {
+            s.subfolders = !s.subfolders
+            let .Some(root) = s.root() else { return .None }
+            let groups = s.groups()
+            .Some(s.look_through(move root, move groups, .None))
+        }
+        .Sort => {
+            let .Ready { plan, .. } = std.mem.replace(mut s.phase, .Start) else { return .None }
+            let ticket = s.ticket()
+            s.phase = .Sorting { shown: Shown { root: plan.root.clone(), groups: plan.groups.clone() }, ticket, done: 0, all: plan.moves.len(), stopping: false }
+            .Some(.Work { job: .Sort { ticket, plan: move plan } })
+        }
+        .Undo => {
+            let .Run { run, .. } = s.last.clone() else { return .None }
+            let of = run.root.clone()
+            let all = run.files
+            let shown = Shown { root: s.root() ?? of.clone(), groups: s.groups() }
+            let ticket = s.ticket()
+            s.phase = .Undoing { shown, of, ticket, done: 0, all, stopping: false }
+            .Some(.Work { job: .Undo { ticket, run } })
+        }
+        .Stop => {
+            s.phase = match move std.mem.replace(mut s.phase, .Start) {
+                .Sorting { shown, ticket, done, all, .. } => .Sorting { shown, ticket, done, all, stopping: true }
+                .Undoing { shown, of, ticket, done, all, .. } => .Undoing { shown, of, ticket, done, all, stopping: true }
+                other => move other
+            }
+            .Some(.Stop)
+        }
+    }
+}
+
+priv fn State.ticket(mut s: State) -> u64 {
+    s.tickets += 1
+    s.tickets
+}
+
+priv fn State.look_through(mut s: State, move root: str, move groups: Vec<core.Group>, move news: Option<News>) -> Order {
+    if core.guarded(root, s.system) {
+        s.phase = .Refused { root: move root, why: .System, news: move news }
+        return .Stop
+    }
+    let ticket = s.ticket()
+    let job: Job = .Look { ticket, root: root.clone(), subfolders: s.subfolders }
+    s.phase = .Looking { shown: Shown { root: move root, groups: move groups }, ticket, seen: 0, news: move news }
+    .Work { job: move job }
+}
+
+priv fn State.found(mut s: State, ticket: u64, move plan: Result<core.Plan, core.Refused>) {
+    s.phase = match move std.mem.replace(mut s.phase, .Start) {
+        .Looking { shown, ticket: mine, news, .. } if mine == ticket => match move plan {
+            .Ok(p) => .Ready { plan: move p, news }
+            .Err(why) => .Refused { root: shown.root.clone(), why: .Closed { why }, news }
+        }
+        other => move other
+    }
+}
+
+priv fn State.ran(mut s: State, ticket: u64, move report: Result<core.Report, core.LogFailed>, move last: Last) -> Option<Order> {
+    let mine = match s.phase {
+        .Sorting { ticket: t, .. } | .Undoing { ticket: t, .. } => t
+        _ => return .None
+    }
+    if mine != ticket { return .None }
+    s.last = move last
+    match move std.mem.replace(mut s.phase, .Start) {
+        .Sorting { shown, all, .. } => match report {
+            .Ok(r) => {
+                s.phase = .Done { shown, all, report: r }
+                .None
+            }
+            .Err(e) => s.halt(move shown, e.why)
+        }
+        .Undoing { shown, of, .. } => match report {
+            .Ok(r) => .Some(s.look_again(move shown, .PutBack { root: move of, report: r }))
+            .Err(e) => s.halt(move shown, e.why)
+        }
+        _ => .None
+    }
+}
+
+priv fn State.changed(mut s: State, ticket: u64, move last: Last) -> Option<Order> {
+    let shown = match s.phase {
+        .Undoing { shown, ticket: mine, .. } if mine == ticket => shown.clone()
+        _ => return .None
+    }
+    s.last = move last
+    .Some(s.look_again(move shown, .Changed))
+}
+
+/// Ends a run whose log failed. Another magpie has the log only until it closes, and `core` moves
+/// nothing until then, so in that case the user gets a new preview to try again with.
+priv fn State.halt(mut s: State, move shown: Shown, why: core.Refused) -> Option<Order> {
+    if why is .Taken { return .Some(s.look_again(move shown, .Busy)) }
+    s.phase = .Halted { shown, why }
+    .None
+}
+
+priv fn State.look_again(mut s: State, move shown: Shown, move news: News) -> Order {
+    let Shown { root, groups } = move shown
+    s.look_through(move root, move groups, .Some(move news))
+}

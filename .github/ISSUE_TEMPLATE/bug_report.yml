@@ -1,0 +1,61 @@
+# Copyright the magpie contributors.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Bug report
+description: magpie moved a file wrongly, could not undo a run, crashed, or drew the window wrongly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a security problem here. Follow [SECURITY.md](https://github.com/heyitslks/magpie/blob/main/SECURITY.md).
+
+        If files are missing, do not start another run. The next run writes over the log that the undo needs. Copy `last-run.log` first, from the folder that [README.md](https://github.com/heyitslks/magpie#undo) names.
+  - type: input
+    id: version
+    attributes:
+      label: magpie version
+      description: On Linux, the output of `magpie --version`. On macOS, select `Magpie.app` in the Finder and press Command-I. On Windows, open the properties of `magpie.exe` and then Details.
+      placeholder: magpie 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: The operating system with its version and the CPU. On Linux, also the desktop and whether it runs on Wayland or X11.
+      placeholder: Ubuntu 24.04 on x86-64, GNOME on Wayland
+    validations:
+      required: true
+  - type: input
+    id: disk
+    attributes:
+      label: Disk
+      description: Where the folder is, and the file system if you know it.
+      placeholder: A USB stick with exFAT
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did and what magpie did
+      placeholder: |
+        1. I chose my Downloads folder and ticked "Include subfolders".
+        2. The preview showed 12 files for `pdf`.
+        3. I confirmed, and ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: The log
+      description: The lines of `last-run.log` about the files in question. The log holds the names of your files. Remove what others must not see.
+      render: text
+    validations:
+      required: false

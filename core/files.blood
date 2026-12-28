@@ -1,0 +1,76 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+/// Why the disk did not do what it was asked.
+@derive(Copy, Eq, Show)
+pub enum Refused {
+    /// Something already has the name.
+    Taken
+    /// Nothing has the name any more.
+    Gone
+    /// The user may not do this.
+    Denied
+    /// The two names are on different volumes.
+    OtherVolume
+    /// The folder still holds something.
+    NotEmpty
+    Other { code: i32 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Kind { File, Folder, Link, Special }
+
+@derive(Eq, Show)
+pub struct Entry {
+    pub name: str
+    pub kind: Kind
+    /// The system hides it or marks it as its own. A name that starts with a dot counts as hidden
+    /// whatever this says.
+    pub hidden: bool = false
+}
+
+@derive(Eq, Show)
+pub struct Listing {
+    pub entries: Vec<Entry>
+    /// How many names are not valid Unicode. magpie leaves those files alone.
+    pub unreadable: u64 = 0
+}
+
+/// Two paths with one identity are one file or folder.
+@derive(Copy, Eq, Show)
+pub struct Identity {
+    pub volume: u64
+    pub low: u64
+    pub high: u64 = 0
+}
+
+/// The disk, as far as magpie needs it. No operation can overwrite or delete a file.
+pub service Files {
+    fn list(folder: str) -> Listing fails { Refused }
+    /// The entry itself, never the target of a link.
+    fn identity(path: str) -> Identity fails { Refused }
+    /// Moves within one volume, in one step that fails with `Taken` if anything has the new name.
+    fn move_new(from: str, to: str) fails { Refused }
+    /// Fails with `Taken` if anything has the name.
+    fn make_folder(path: str) fails { Refused }
+    /// Fails with `NotEmpty` unless the folder is empty.
+    fn remove_folder(path: str) fails { Refused }
+}
+
+/// The log could not be written or read, so magpie moves nothing more.
+@derive(Copy, Eq, Show)
+pub struct LogFailed { pub why: Refused }
+
+/// Where the log of the last run is kept. A line is on its way to the disk before `add` returns, so
+/// the log survives when magpie does not.
+pub service Log {
+    /// The text of the log, or `.None` if there is none.
+    fn read() -> Option<str> fails { LogFailed }
+    /// Replaces the log with an empty one.
+    fn start() fails { LogFailed }
+    /// Adds one line. `line` holds no line break.
+    fn add(line: str) fails { LogFailed }
+    fn clear() fails { LogFailed }
+}

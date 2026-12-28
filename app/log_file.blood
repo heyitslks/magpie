@@ -1,0 +1,157 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+/// The log in the user's folder for such files, which only the user can read:
+/// `~/Library/Application Support/Magpie` on the Mac, `$XDG_STATE_HOME/magpie` or
+/// `~/.local/state/magpie` on Linux, `%LOCALAPPDATA%\Magpie` on Windows.
+///
+/// Only one magpie writes the log. The first `start`, `add` or `clear` takes a lock, which this
+/// magpie then keeps until it ends, in whatever way it ends. In any other magpie those three fail
+/// with `Taken` and change nothing. `read` always works.
+///
+/// If magpie dies, the log still has every line. After a power cut, up to the last 32 KiB of it can
+/// be missing, which is some 200 lines, while the files that those lines name are already in their
+/// new places. Everything before is there, and the log of an earlier run never comes back.
+///
+/// `add` fails with `Gone` if there is no log, so that nothing moves that could not be undone.
+pub layer Log.Live: core.Log needs { std.sys.Env, std.os.Libc } {
+    let path: Option<str> = log_path()
+    let state: std.sync.Mutex<LogFiles> = std.sync.Mutex.new(LogFiles { lock: .None, log: .None })
+    defer close_log(move state)
+
+    fn read() -> Option<str> fails { core.LogFailed } {
+        try { read_log(known(path)?)? } catch { std.os.Errno { code } => fail core.LogFailed { why: refused(code) } }
+    }
+
+    fn start() fails { core.LogFailed } {
+        try { state.with { mut files => start_log(mut files, known(path)?)? } } catch {
+            std.os.Errno { code } => fail core.LogFailed { why: refused(code) }
+        }
+    }
+
+    fn add(line: str) fails { core.LogFailed } {
+        try { state.with { mut files => add_line(mut files, known(path)?, line)? } } catch {
+            std.os.Errno { code } => fail core.LogFailed { why: refused(code) }
+        }
+    }
+
+    fn clear() fails { core.LogFailed } {
+        try { state.with { mut files => clear_log(mut files, known(path)?)? } } catch {
+            std.os.Errno { code } => fail core.LogFailed { why: refused(code) }
+        }
+    }
+}
+
+/// What this magpie holds open. To open the log for every line would take as long as the moves do.
+priv linear struct LogFiles {
+    lock: Option<std.os.Fd>
+    log: Option<std.os.Fd>
+    /// How much of the log may not be on the disk yet.
+    unsafe_bytes: u64 = 0
+}
+
+priv fn close_log(move state: std.sync.Mutex<LogFiles>) needs { std.os.Libc } {
+    let LogFiles { lock, log, .. } = std.sync.Mutex.into_inner(move state)
+    close_file(move log)
+    close_file(move lock)
+}
+
+priv fn close_file(move file: Option<std.os.Fd>) needs { std.os.Libc } {
+    if move file is .Some(fd) { std.os.close_quiet(move fd) }
+}
+
+priv fn hold(mut slot: Option<std.os.Fd>, move next: Option<std.os.Fd>) needs { std.os.Libc } {
+    close_file(std.mem.replace(mut slot, move next))
+}
+
+priv fn log_path() -> Option<str> needs { std.sys.Env } {
+    let folder = match std.os.target() {
+        .Windows => std.path.join_in(.Windows, std.sys.Env.var_non_empty("LOCALAPPDATA")?, "Magpie")
+        .MacOs => std.path.join(std.sys.Env.var_non_empty("HOME")?, "Library/Application Support/Magpie")
+        _ => {
+            let home = std.sys.Env.var_non_empty("HOME") ?? ""
+            let state = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? ""
+            // The specification says to ignore a path that is not absolute.
+            if !state.starts_with("/") { state = std.path.join(home, ".local/state") }
+            if !state.starts_with("/") { return .None }
+            std.path.join(state, "magpie")
+        }
+    }
+    .Some(std.path.join_in(std.path.host_flavor(), folder, "last-run.log"))
+}
+
+priv fn known(path: Option<str>) -> str fails { std.os.Errno } {
+    path.clone() ?? fail std.os.Errno { code: std.os.ENOENT }
+}
+
+priv fn read_log(path: str) -> Option<str> needs { std.os.Libc } fails { std.os.Errno } {
+    let bytes = std.bytes.Bytes.new()
+    try { std.os.read_file(path, mut bytes)? } catch {
+        std.os.Errno { code } if code == std.os.ENOENT => return .None
+        _ => ?
+    }
+    // No error of the system: magpie did not write this file. `core` has the same number for that.
+    .Some(bytes.into_str() catch { std.Malformed { .. } => fail std.os.Errno { code: 0 } })
+}
+
+/// Makes sure that no other magpie writes the log. The lock is on a file of its own, which stays
+/// there for good: a lock on a file that someone removes would not keep out the next one.
+priv fn lock_log(mut files: LogFiles, path: str) needs { std.os.Libc } fails { std.os.Errno } {
+    if files.lock is .Some(_) { return }
+    make_folders(above(path)?)?
+    let fd = std.os.open("$path.lock", std.os.O_RDWR | std.os.O_CREAT, 0x180)?
+    try { std.os.flock(fd, .ExclusiveNonBlocking)? } catch {
+        std.os.Errno { code } => {
+            std.os.close_quiet(move fd)
+            fail std.os.Errno { code: if code == std.os.EAGAIN { std.os.EEXIST } else { code } }
+        }
+    }
+    hold(mut files.lock, .Some(move fd))
+}
+
+priv fn start_log(mut files: LogFiles, path: str) needs { std.os.Libc } fails { std.os.Errno } {
+    lock_log(mut files, path)?
+    hold(mut files.log, .Some(std.os.open(path, std.os.O_WRONLY | std.os.O_APPEND | std.os.O_CREAT | std.os.O_TRUNC, 0x180)?))
+    files.unsafe_bytes = 0
+    if files.log is .Some(fd) { std.os.sync(fd)? }
+    std.os.sync_dir(above(path)?)?
+}
+
+priv fn add_line(mut files: LogFiles, path: str, line: str) needs { std.os.Libc } fails { std.os.Errno } {
+    lock_log(mut files, path)?
+    // An open log can be written even after someone has deleted it.
+    let _ = std.os.lstat(path)?
+    if files.log is .None { hold(mut files.log, .Some(std.os.open(path, std.os.O_WRONLY | std.os.O_APPEND, 0)?)) }
+    let text = "$line\n"
+    if files.log is .Some(fd) { std.os.write_all(fd, text)? }
+    files.unsafe_bytes += text.len
+    // To wait for the disk after every line would take longer than the moves.
+    if files.unsafe_bytes < 32768 { return }
+    files.unsafe_bytes = 0
+    if files.log is .Some(fd) { std.os.sync_ordered(fd)? }
+}
+
+priv fn clear_log(mut files: LogFiles, path: str) needs { std.os.Libc } fails { std.os.Errno } {
+    lock_log(mut files, path)?
+    hold(mut files.log, .None)
+    try { std.os.unlink(path)? } catch {
+        std.os.Errno { code } => if code != std.os.ENOENT { fail std.os.Errno { code } }
+    }
+}
+
+priv fn make_folders(folder: str) needs { std.os.Libc } fails { std.os.Errno } {
+    try { std.os.mkdir(folder, 0x1C0)? } catch {
+        std.os.Errno { code } => if code == std.os.ENOENT {
+            make_folders(above(folder)?)?
+            std.os.mkdir(folder, 0x1C0)?
+        } else if code != std.os.EEXIST {
+            fail std.os.Errno { code }
+        }
+    }
+}
+
+priv fn above(path: str) -> str fails { std.os.Errno } {
+    std.path.parent_in(std.path.host_flavor(), path) catch { NotFound { .. } => fail std.os.Errno { code: std.os.ENOENT } }
+}

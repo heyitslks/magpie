@@ -1,0 +1,85 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+pub fn one_line(mut v: ui.View<Msg>, key: str, text: str, f: ui.Font, color: ui.Color) {
+    v.text_box(key, text, .Fill, .Fixed { pt: f.line_height }, v.style(ui.Style { font: f, color: .Some(color) }))
+}
+
+/// Text that takes as many lines as it needs. `ui` draws them at the font's own distance on the
+/// desktop, whatever the font asks for, so the box must not ask for more.
+pub fn lines(mut v: ui.View<Msg>, key: str, text: str, f: ui.Font, color: ui.Color) {
+    v.col(key, ui.Box { min_h: f.line_height, justify: .Center }) { mut v =>
+        v.text_box("text", text, .Fill, .Hug, v.style(ui.Style { font: ui.Font { line_height: 0.0, ..f }, color: .Some(color) }))
+    }
+}
+
+pub fn paragraph(mut v: ui.View<Msg>, key: str, text: str, width: f32, f: ui.Font, color: ui.Color) {
+    let rows = broken(mut v, text, width, f)
+    let hidden = v.style(ui.Style { font: f, color: .Some(ui.Color.clear()) })
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: f.line_height * rows.len().to_f32() } }) { mut v =>
+        v.text_box("text", text, .Fill, .Fill, hidden)
+        v.col("rows", ui.Box {}) { mut v =>
+            v.decorative()
+            for i in 0..rows.len() { v.item_styled(i, rows[i], v.style(ui.Style { font: f, color: .Some(color) })) }
+        }
+    }
+}
+
+priv fn broken(mut v: ui.View<Msg>, text: str, width: f32, f: ui.Font) -> Vec<str> {
+    let rows: Vec<str> = []
+    let row = ""
+    let used: f32 = 0.0
+    let space = v.measure_text("a a", f) - 2.0 * v.measure_text("a", f)
+    for word in text.split(" ") {
+        let w = v.measure_text(word, f)
+        if row.len() > 0 && used + space + w > width {
+            rows.push(std.mem.take(mut row))
+            used = 0.0
+        }
+        if row.len() > 0 {
+            row.push(" ")
+            used += space
+        }
+        row.push(word)
+        used += w
+    }
+    if row.len() > 0 { rows.push(move row) }
+    rows
+}
+
+pub fn shortened(mut v: ui.View<Msg>, text: str, width: f32, f: ui.Font) -> str {
+    if v.measure_text(text, f) <= width { return text.clone() }
+    let ends: Vec<u64> = [0]
+    let widths: Vec<f32> = []
+    while ends[ends.len() - 1] < text.len() {
+        let from = ends[ends.len() - 1]
+        let to = std.text.next_grapheme(text, from)
+        widths.push(v.measure_text(text[from..to], f))
+        ends.push(to)
+    }
+    let (head, tail) = kept(widths, width - v.measure_text("…", f))
+    "${text[0..ends[head]]}…${text[ends[tail]..text.len()]}"
+}
+
+/// How many of `widths` fit into `room` when the middle is left out: those before the first number
+/// and those from the second number on. Both ends get the same width.
+fn kept(widths: Vec<f32>, room: f32) -> (u64, u64) {
+    let head: u64 = 0
+    let tail = widths.len()
+    let left: f32 = 0.0
+    let right: f32 = 0.0
+    while head < tail {
+        if right <= left {
+            if left + right + widths[tail - 1] > room { break }
+            tail -= 1
+            right += widths[tail]
+        } else {
+            if left + right + widths[head] > room { break }
+            left += widths[head]
+            head += 1
+        }
+    }
+    (head, tail)
+}

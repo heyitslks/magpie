@@ -1,0 +1,172 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+priv const STEMS: [str; 9] = ["a", "a (1)", "b", "png", "PNG", "other", "Other", "jpg", "png (1)"]
+priv const ENDS: [str; 9] = ["", "", "", ".png", ".png", ".PNG", ".jpg", ".con", ".tar.png"]
+priv const FOLDERS: [str; 10] = ["png", "PNG", "other", "jpg", "con_", "in", "a.png", "a", "Tool.app", ".git"]
+
+priv fn draw_world(mut t: std.Tape) -> World {
+    let w = World.on(Manners { cased: t.bool(), steady: t.bool(), windows: t.bool() })
+    let folders: Vec<u64> = [0]
+    for _ in 0..t.pick(30) {
+        let up = folders[t.pick(folders.len())]
+        let what = t.pick(16)
+        let name = if what < 5 { FOLDERS[t.pick(10)].clone() } else { "${STEMS[t.pick(9)]}${ENDS[t.pick(9)]}" }
+        if w.names.contains(w.key(up, name)) { continue }
+        let kind: Kind = if what < 5 { .Folder } else if what == 5 { .Link } else if what == 6 { .Special } else { .File }
+        let at = w.add(.Some(up), name, kind)
+        w.things[at].hidden = t.pick(12) == 0
+        if kind is .Link { w.things[at].target = .Some(folders[t.pick(folders.len())]) }
+        if kind is .Folder {
+            w.things[at].shut = t.pick(15) == 0
+            if t.pick(15) == 0 { w.things[at].volume = 2 }
+            folders.push(at)
+        }
+    }
+    w
+}
+
+priv fn World.is_hidden(w: World, i: u64) -> bool { w.things[i].hidden || w.things[i].name.starts_with(".") }
+
+priv fn World.has_to_move(w: World, i: u64) -> bool {
+    if !(w.things[i].kind is .File) || w.is_hidden(i) { return false }
+    let up = w.things[i].up ?? 0
+    let folder = folder_of(w.things[i].name)
+    if w.things[up].up == .Some(0) && w.spelled(w.things[up].name) == folder { return false }
+    while up != 0 {
+        let at = w.things[up]
+        if !(at.kind is .Folder) || w.is_hidden(up) || at.shut || at.volume != w.things[0].volume || at.name == "Tool.app" { return false }
+        up = at.up ?? 0
+    }
+    true
+}
+
+priv fn is_done(before: World, after: World, p: Plan, report: Report) -> bool {
+    let failed: u64 = 0
+    for old in before.tree() {
+        let now = after.path(old.token)
+        let here = [m.clone() for m in p.moves if m.from == old.path]
+        if here.len() == 0 {
+            if now != old.path { return false }
+            continue
+        }
+        if now == old.path {
+            failed += 1
+            continue
+        }
+        let (dir, name) = parted(now)
+        let numbers = [n for n in 0..40 if name == numbered(here[0].name, n)]
+        if before.spelled(dir) != here[0].folder || numbers.len() == 0 { return false }
+    }
+    let old = [spot.token for spot in before.tree()]
+    let made = [spot.clone() for spot in after.tree() if !old.any({ token => token == spot.token })]
+    failed == report.failed && report.moved + failed == p.moves.len() &&
+        made.all({ spot => spot.kind is .Folder && p.groups.any({ g => g.folder == spot.path }) })
+}
+
+test "a plan holds the files that the rules name, and its groups add up" {
+    verify.property(name: "plan", seed: 1, trials: 4000) { mut t =>
+        let w = draw_world(mut t)
+        let .Ok(p) = (try w.plan(true)) else { return false }
+        let planned = [w.at(m.from) for m in p.moves]
+        planned.sort()
+        let expected = [i for i in 1..w.things.len() if w.has_to_move(i)]
+        t.show("tree", "${w.paths()}")
+        t.show("moves", "${p.moves}")
+        planned == expected && p.groups.all({ g => [m.from.clone() for m in p.moves if m.folder == g.folder].len() == g.files }) &&
+            p.groups.all({ g => g.files > 0 }) && p.moves.all({ m => p.groups.any({ g => g.folder == m.folder }) })
+    }
+}
+
+test "a run does what its plan says, the next one has nothing left, and an undo restores the tree" {
+    verify.property(name: "run", seed: 2, trials: 4000) { mut t =>
+        let w = draw_world(mut t)
+        let before = w.clone()
+        let subfolders = t.bool()
+        let .Ok(p) = (try w.plan(subfolders)) else { return false }
+        t.show("tree", "${w.manners} ${w.paths()}")
+        let .Ok(report) = (try w.sort(p)) else { return false }
+        t.show("after", "${w.paths()} $report")
+        if !is_done(before, w, p, report) { return false }
+        let .Ok(next) = (try w.plan(subfolders)) else { return false }
+        if next.moves.len() != report.failed { return false }
+        let .Ok(back) = (try w.undo()) else { return false }
+        t.show("undone", "${w.paths()} $back")
+        back.moved == report.moved && back.failed == 0 && w.tree() == before.tree() && w.log is .None
+    }
+}
+
+test "a run that dies anywhere, and undos that die too, lose nothing" {
+    verify.property(name: "crash", seed: 3, trials: 4000) { mut t =>
+        let w = draw_world(mut t)
+        let before = w.tree()
+        let .Ok(p) = (try w.plan(true)) else { return false }
+        t.show("tree", "${w.manners} ${w.paths()}")
+        let whole = w.clone()
+        let .Ok(all) = (try whole.sort(p)) else { return false }
+        for turn in 0..1 + t.pick(4) {
+            w.stop_after((t.pick(whole.changes + 2), [Cut.Clean, .Half, .Unended][t.pick(3)]))
+            if turn == 0 { let _ = try w.sort(p) } else { let _ = try w.undo() }
+            t.show("log", "${w.stop} ${w.cut} ${w.log}")
+            w.restart()
+        }
+        let .Ok(report) = (try w.undo()) else { return false }
+        t.show("undone", "${w.paths()} $report")
+        report.failed == 0 && report.moved <= all.moved && w.is_back(before)
+    }
+}
+
+test "whatever others do to the names while a run or an undo goes on, no file is lost and none of theirs moves" {
+    verify.property(name: "thief", seed: 4, trials: 4000) { mut t =>
+        let w = draw_world(mut t)
+        let before = w.tree()
+        let .Ok(p) = (try w.plan(true)) else { return false }
+        w.thief = .Some(t.pick(2 * p.moves.len() + 6))
+        w.thief_makes = [Kind.File, .Folder][t.pick(2)]
+        t.show("tree", "${w.manners} ${w.thief} ${w.paths()}")
+        let .Ok(run) = (try w.sort(p)) else { return false }
+        t.show("after", "${w.paths()} $run")
+        if !w.has_all(before) || !w.is_theirs_untouched() || run.moved + run.failed != p.moves.len() { return false }
+        w.thief = .Some(w.changes + t.pick(2 * p.moves.len() + 2))
+        let .Ok(back) = (try w.undo()) else { return false }
+        t.show("undone", "${w.paths()} ${w.theirs} $back")
+        // A file that made way for a folder counts as failed when that folder could not be made.
+        w.has_all(before) && w.is_theirs_untouched() && back.moved >= run.moved && back.failed == 0 && w.log is .None
+    }
+}
+
+test "whatever the user does between a run and its undo, no file is lost" {
+    verify.property(name: "meddling", seed: 5, trials: 4000) { mut t =>
+        let w = draw_world(mut t)
+        let .Ok(p) = (try w.plan(true)) else { return false }
+        t.show("tree", "${w.manners} ${w.paths()}")
+        let .Ok(_) = (try w.sort(p)) else { return false }
+        for _ in 0..1 + t.pick(4) {
+            let paths = w.paths()
+            if paths.len() == 0 { break }
+            let path = paths[t.pick(paths.len())].clone()
+            match t.pick(3) {
+                0 => w.delete(path),
+                1 => {
+                    w.delete(path)
+                    let (dir, name) = parted(path)
+                    let up = if dir == "" { 0 } else { w.at(dir) }
+                    let _ = w.add(.Some(up), name, [Kind.File, .Folder, .Special][t.pick(3)])
+                },
+                _ => {
+                    let at = w.at(path)
+                    w.things[at].shut = !w.things[at].shut
+                },
+            }
+        }
+        let before = w.tree()
+        t.show("meddled", "${w.paths()}")
+        let .Ok(first) = (try w.undo()) else { return false }
+        t.show("undone", "${w.paths()} $first")
+        let files = [spot.clone() for spot in before if !(spot.kind is .Folder)]
+        let .Ok(left) = (try w.last_run()) else { return false }
+        w.has_all(files) && (left is .None) == (first.failed == 0)
+    }
+}

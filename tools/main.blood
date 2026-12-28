@@ -1,0 +1,112 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace tools
+
+priv const USAGE: str = """
+    Usage: blood run tools -- <command>
+
+    texts [--check]             write THIRD_PARTY_NOTICES from the license files,
+                                or check that it is current
+    crates                      look up what is inside wgpu-native's library, and
+                                write tools/wgpu.crates and tools/wgpu.NOTICES
+    headers [--fix]             list the source files without the copyright and
+                                license lines, or add the lines
+    signoff <base> <head>       check that every commit has its author's sign-off
+    mistakes                    plant mistakes in core one at a time, and check
+                                that its tests notice every one
+    build <platform> <dir>      build magpie with the settings of a release, for
+                                darwin_arm64, linux_amd64, linux_arm64 or
+                                windows_amd64
+    pack <version> <binaries> <out>
+                                pack the binaries of a release into archives
+    sbom <version> <file>       write the SBOM of a release, in SPDX
+    verify <version> <dir> [trusted_root.jsonl]
+                                check a downloaded release
+
+    """
+
+struct Stop { why: str }
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemProcess, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let done = try {
+            match (args.get_cloned(0) ?? "", args.len()) {
+                ("texts", 1) => texts(false)?,
+                ("texts", 2) if args[1] == "--check" => texts(true)?,
+                ("crates", 1) => crates()?,
+                ("headers", 1) => headers(false)?,
+                ("headers", 2) if args[1] == "--fix" => headers(true)?,
+                ("signoff", 3) => signoff(args[1], args[2])?,
+                ("mistakes", 1) => mistakes()?,
+                ("build", 3) => build(args[1], args[2])?,
+                ("pack", 4) => pack(args[1], args[2], args[3])?,
+                ("sbom", 3) => sbom(args[1], args[2])?,
+                ("verify", 3) => verify(args[1], args[2], .None)?,
+                ("verify", 4) => verify(args[1], args[2], .Some(args[3].clone()))?,
+                _ => fail Stop { why: USAGE },
+            }
+        }
+        match done {
+            .Ok(_) => 0,
+            .Err(e) => { std.sys.Stdio.eprintln(e.why); 1 },
+        }
+    }
+}
+
+fn say(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("$text\n") }
+
+fn load(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Stop } {
+    match (try std.sys.Fs.read(path)) {
+        .Ok(bytes) => bytes,
+        .Err(e) => fail Stop { why: "cannot read $path: ${e.kind}" },
+    }
+}
+
+fn read(path: str) -> str needs { std.sys.Fs } fails { Stop } {
+    std.bytes.to_str(load(path)?) ?? fail Stop { why: "$path is not UTF-8 text" }
+}
+
+fn save(path: str, bytes: [u8]) needs { std.sys.Fs } fails { Stop } {
+    match (try std.sys.Fs.write(path, bytes.to_vec())) {
+        .Ok(_) => (),
+        .Err(e) => fail Stop { why: "cannot write $path: ${e.kind}" },
+    }
+}
+
+/// Runs a program and gives what it writes. Every exit status is an answer, but a program that
+/// does not start is not.
+fn attempt(program: str, args: Vec<str>, folder: str = "") -> std.sys.Output needs { std.sys.Process } fails { Stop } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.cwd = folder.clone()
+    match (try std.sys.Process.run_status(command)) {
+        .Ok(output) => output,
+        .Err(e) => fail Stop { why: "cannot run $program: ${e.kind}" },
+    }
+}
+
+fn run(program: str, args: Vec<str>, folder: str = "") -> str needs { std.sys.Process } fails { Stop } {
+    let output = attempt(program, args, folder)?
+    if !(output.status is .Code { code: 0 }) {
+        fail Stop { why: "$program ${std.text.join(args, " ")}: ${output.status}\n${output.stdout}${output.stderr}" }
+    }
+    output.stdout.clone()
+}
+
+fn lines(text: str) -> Vec<str> {
+    let all = std.text.split(text, "\n")
+    if all.len() > 0 && all[all.len() - 1].len() == 0 { all.truncate(all.len() - 1) }
+    all
+}
+
+fn hash_of(bytes: [u8]) -> str { std.text.to_hex(std.crypto.sha256(bytes).to_vec()) }
+
+fn in_folder<T>(body: |str| -> T from { body } fails E) -> T needs { std.sys.Fs, std.sys.Env } fails { Stop, E } {
+    let dir = try { std.r#test.TempDir.with_prefix("magpie")? } catch {
+        std.sys.IoError { kind, .. } => fail Stop { why: "cannot make a temporary folder: $kind" },
+    }
+    defer std.r#test.TempDir.close_quiet(move dir)
+    body(dir.path())?
+}

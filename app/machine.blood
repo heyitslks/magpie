@@ -1,0 +1,34 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+pub layer Desktop.Live: Desktop needs { std.sys.Env, MacDesktop, WindowsDesktop, LinuxDesktop } {
+    let bus: Option<str> = bus_address()
+
+    fn pick_folder() -> Option<str> fails { NoDialog } {
+        match std.os.target() {
+            .MacOs => mac_pick_folder()?
+            .Windows => windows_pick_folder()?
+            _ => linux_pick_folder(bus)?
+        }
+    }
+
+    fn look() -> Look {
+        match std.os.target() {
+            .MacOs => mac_look()
+            .Windows => windows_look()
+            _ => linux_look(bus)
+        }
+    }
+}
+
+/// The disk, the log and the desktop of this machine, for any thread. Whoever provides it also
+/// provides `std.sys.SystemFs` and `std.sys.Env.Snapshot`. With `std.sys.SystemEnv` in place of the
+/// snapshot, Blood refuses every thread that uses the log or the desktop.
+pub bundle Machine = {
+    std.os.Libc,
+    UnixDisk, WindowsDisk, Files.Live,
+    Log.Live,
+    MacDesktop, WindowsDesktop, LinuxDesktop, Desktop.Live,
+}

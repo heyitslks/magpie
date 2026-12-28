@@ -1,0 +1,246 @@
+# Copyright the magpie contributors.
+# SPDX-License-Identifier: Apache-2.0
+
+# Build magpie for every platform with the settings of a release, pack the
+# archives, and try each archive on its own platform. CI and a release both
+# build through this workflow, so CI tests what a release ships.
+#
+# Each platform builds on a runner of its own, because Blood links programs
+# for macOS only on macOS, and those for Windows only on Windows.
+name: Binaries
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: What every program must print as its version, such as v1.2.3. Empty for any.
+        type: string
+        default: ""
+    outputs:
+      sums:
+        description: The SHA-256 of SHA256SUMS in the artifact dist.
+        value: ${{ jobs.pack.outputs.sums }}
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux_amd64
+            os: ubuntu-24.04
+            program: magpie
+          - platform: linux_arm64
+            os: ubuntu-24.04-arm
+            program: magpie
+          - platform: darwin_arm64
+            os: macos-15
+            program: Magpie.app/Contents/MacOS/magpie
+          - platform: windows_amd64
+            os: windows-2025
+            program: magpie.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      PROGRAM: dist/${{ matrix.platform }}/${{ matrix.program }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/blood
+
+      - name: Build magpie
+        run: blood run tools -- build "$PLATFORM" "dist/$PLATFORM"
+
+      - name: The version is the one to build
+        run: |
+          printed=$("$PROGRAM" --version)
+          echo "$printed"
+          [[ $printed =~ ^magpie\ [0-9] ]]
+          [ -z "$VERSION" ] || [ "$printed" = "magpie ${VERSION#v}" ]
+
+      - name: Windows shows the version that the program prints
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $printed = & $env:PROGRAM --version | Out-String
+          $file = (Get-Item $env:PROGRAM).VersionInfo
+          $shown = "$($file.ProductName) $($file.ProductVersion)"
+          if ($shown -ne $printed.Trim()) {
+            Write-Output "::error::Windows shows '$shown' for a program that prints '$printed'"
+            exit 1
+          }
+
+      - name: Upload the program
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  pack:
+    name: Pack the archives
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      sums: ${{ steps.pack.outputs.sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/blood
+        with:
+          window: false
+
+      - name: Download the programs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: binary-*
+          merge-multiple: true
+          path: binaries
+
+      - name: Pack the archives and write the SBOM
+        id: pack
+        run: |
+          version=${VERSION:-v0.0.0}
+          mkdir sbom
+          blood run tools -- pack "$version" binaries dist
+          blood run tools -- sbom "$version" "sbom/magpie_${version#v}_sbom.spdx.json"
+          cat dist/SHA256SUMS
+          echo "sums=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+
+      - name: Upload the archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/
+          if-no-files-found: error
+          retention-days: 7
+
+  try:
+    # It does what a user does with an archive, so it has no checkout.
+    name: Try the archive for ${{ matrix.platform }}
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux_amd64
+            os: ubuntu-24.04
+          - platform: linux_arm64
+            os: ubuntu-24.04-arm
+          - platform: darwin_arm64
+            os: macos-15
+          - platform: windows_amd64
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions: {}
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      SUMS: ${{ needs.pack.outputs.sums }}
+    steps:
+      - name: Download the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Install the libraries that README.md names, and a driver that draws without a GPU
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y --no-install-recommends \
+            libwayland-client0 libxkbcommon0 libxcb1 libxcb-randr0 \
+            libfreetype6 libharfbuzz0b libfontconfig1 libdbus-1-3 \
+            fonts-dejavu-core mesa-vulkan-drivers desktop-file-utils
+
+      - name: Unpack the archive
+        run: |
+          cd dist
+          check() { if [ "$RUNNER_OS" = macOS ]; then shasum -a 256 -c -; else sha256sum -c -; fi; }
+          echo "$SUMS  SHA256SUMS" | check
+          grep "_$PLATFORM\." SHA256SUMS | check
+          case "$RUNNER_OS" in
+            Linux) tar -xzf ./*"_$PLATFORM.tar.gz" ;;
+            macOS) ditto -x -k ./*"_$PLATFORM.zip" . ;;
+            Windows) pwsh -NoProfile -Command "Expand-Archive ./*_$PLATFORM.zip ." ;;
+          esac
+          ls -lR
+
+      - name: macOS accepts the signature
+        if: runner.os == 'macOS'
+        run: codesign --verify --strict --deep --verbose=2 dist/Magpie.app
+
+      - name: Install it for one user
+        if: runner.os == 'Linux'
+        run: |
+          "dist/$(cd dist && echo magpie_*_"$PLATFORM")/install.sh"
+          desktop-file-validate "$HOME/.local/share/applications/magpie.desktop"
+
+      - name: It prints its version and draws a preview
+        # Without a screen, the window plays a few keys to itself. If one of
+        # them opened a dialog of the system, nobody could close it.
+        timeout-minutes: 3
+        run: |
+          case "$RUNNER_OS" in
+            Linux) program=$HOME/.local/bin/magpie ;;
+            macOS) program=dist/Magpie.app/Contents/MacOS/magpie ;;
+            Windows) program=$(echo dist/magpie_*/magpie.exe) ;;
+          esac
+          printed=$("$program" --version)
+          echo "$printed"
+          [[ $printed =~ ^magpie\ [0-9] ]]
+          [ -z "$VERSION" ] || [ "$printed" = "magpie ${VERSION#v}" ]
+
+          mkdir sample
+          touch sample/{holiday.jpg,cat.JPG,invoice.pdf,notes.txt,song.mp3,README}
+          before=$(ls sample)
+          "$program" --headless-render "picture-$PLATFORM.png" --frames 60 sample 2>&1 | tee output.txt
+          # The program ends well even if the graphics library refuses to draw.
+          if grep 'ui wgpu error' output.txt; then exit 1; fi
+          [ -s "picture-$PLATFORM.png" ]
+          # A preview moves nothing.
+          [ "$(ls sample)" = "$before" ]
+
+      - name: Remove it again
+        if: runner.os == 'Linux'
+        run: |
+          "dist/$(cd dist && echo magpie_*_"$PLATFORM")/install.sh" remove
+          [ ! -e "$HOME/.local/bin/magpie" ]
+
+      - name: Upload the picture
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: picture-${{ matrix.platform }}
+          path: picture-*.png
+          if-no-files-found: warn
+          retention-days: 7
