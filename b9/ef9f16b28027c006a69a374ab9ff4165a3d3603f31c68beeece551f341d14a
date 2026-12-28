@@ -1,0 +1,55 @@
+.github/actions/blood/action.yml
+  s_e3f46b175a1b11::t_b611de4aadc2f5 1-96
+THIRD_PARTY_NOTICES
+  s_e3f46b175a1b11::t_53a1fcc3b16099 1-4761
+package.lock
+  s_e3f46b175a1b11::t_e760ff4f4f4c72 3-20,31-39
+tools/build.blood
+  s_e3f46b175a1b11::t_1efbcd841904a6 1-120
+tools/crates.blood
+  s_e3f46b175a1b11::t_1b017075a2e010 1-300
+tools/headers.blood
+  s_e3f46b175a1b11::t_eac8180bf64136 1-48
+tools/main.blood
+  s_e3f46b175a1b11::t_ca9e26b9af0529 1-117
+tools/mistakes.blood
+  s_e3f46b175a1b11::t_51631628690129 1-77
+tools/needs.blood
+  s_e3f46b175a1b11::t_35afb7d85a0c24 1-102
+tools/package.blood
+  s_e3f46b175a1b11::t_8efa0f339218ed 1-13
+tools/release.blood
+  s_e3f46b175a1b11::t_f81f5ac280943d 1-114
+tools/sbom.blood
+  s_e3f46b175a1b11::t_9cd2952f68b2e0 1-158
+tools/signoff.blood
+  s_e3f46b175a1b11::t_359477f3fa3b7a 1-36
+tools/texts.blood
+  s_e3f46b175a1b11::t_eb393ba9265032 1-68
+tools/tools_tests.blood
+  s_e3f46b175a1b11::t_30bdeb35990e5a 1-279
+tools/verify.blood
+  s_e3f46b175a1b11::t_f97d93df57bf8a 1-100
+tools/wgpu.NOTICES
+  s_e3f46b175a1b11::t_c9eed00978cec4 1-4135
+tools/wgpu.crates
+  s_e3f46b175a1b11::t_662b993e5c2d6f 1-68
+workspace.blood
+  s_e3f46b175a1b11::t_f3b3fa278d100a 2,4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b9ef9f16b28027c006a69a374ab9ff4165a3d3603f31c68beeece551f341d14a",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}

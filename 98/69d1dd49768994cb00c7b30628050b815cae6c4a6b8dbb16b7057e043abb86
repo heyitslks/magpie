@@ -1,0 +1,27 @@
+core/crash_tests.blood
+  s_e3f46b175a1b11::t_0d9417ea12b7cd 1-100
+core/property_tests.blood
+  s_e3f46b175a1b11::t_3ac06affc9c14c 1-129
+core/sort.blood
+  s_e3f46b175a1b11::t_d33d8394e220d5 72-73,75-76,83,89-97
+core/tree.blood
+  s_e3f46b175a1b11::t_89260ae665d0cd 35-41,45
+core/world_tests.blood
+  s_e3f46b175a1b11::t_34647ae5aa12e3 67,80-83,148-154,158-161,163,165,169-197,202,217-219,222-223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9869d1dd49768994cb00c7b30628050b815cae6c4a6b8dbb16b7057e043abb86",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}

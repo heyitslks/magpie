@@ -1,0 +1,29 @@
+.clusterfuzzlite/Dockerfile
+  s_e3f46b175a1b11::t_157fef48b31f47 1-25
+.clusterfuzzlite/build.sh
+  s_e3f46b175a1b11::t_0aa4391ed2b007 1-25
+.clusterfuzzlite/undo.c
+  s_e3f46b175a1b11::t_e73578f18a3b43 1-21
+fuzz/package.blood
+  s_e3f46b175a1b11::t_5683ff7528000e 1-7
+fuzz/undo.blood
+  s_e3f46b175a1b11::t_6314b03c69c14a 1-230
+workspace.blood
+  s_e3f46b175a1b11::t_be8a8f7013c9e2 2,4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c586d062176810638d585dded872e2c23d6ec769293e914db67843a304c5aa7b",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}

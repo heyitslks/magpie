@@ -1,0 +1,41 @@
+probe/desk.sh
+  s_e3f46b175a1b11::t_670bfe637fd406 1-13
+probe/drive.swift
+  s_e3f46b175a1b11::t_71aad3859feba0 1-50
+probe/env.sh
+  s_e3f46b175a1b11::t_552ad35ed5f02d 1-2
+probe/five.sh
+  s_e3f46b175a1b11::t_a23a048582077c 1-12
+probe/four.sh
+  s_e3f46b175a1b11::t_169ab5e4add8b3 1-8
+probe/one.sh
+  s_e3f46b175a1b11::t_25de0eedbfdffc 1-7
+probe/six.sh
+  s_e3f46b175a1b11::t_c1311ad51e8ccf 1-13
+probe/three.sh
+  s_e3f46b175a1b11::t_30d4a2c556639f 1-6
+probe/two.sh
+  s_e3f46b175a1b11::t_99f41b93e3938b 1-8
+.github/workflows/probe.yml
+  s_e3f46b175a1b11::t_649cd304bffb6b 1-32
+probe/mac.sh
+  s_e3f46b175a1b11::t_6bd122ea9ba4e6 1-22
+probe/win.ps1
+  s_e3f46b175a1b11::t_f22fa65917d156 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "878a6803bf660d1782f5a4fd9973f97a3b3b2cefb261dc243cddc012c565d6e5",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}

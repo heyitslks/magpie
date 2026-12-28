@@ -1,0 +1,33 @@
+core/log.blood
+  s_e3f46b175a1b11::t_65feae60d834b3 5-7,28-30,60-63,73,117-122,135-136,138,158
+core/log_tests.blood
+  s_e3f46b175a1b11::t_cb895dae269e63 25,28-29,47-49,52-53,55-57,81
+core/protocol_tests.blood
+  s_e3f46b175a1b11::t_0edfe685977b63 149-150
+core/run_tests.blood
+  s_e3f46b175a1b11::t_e71c8fc87430f2 198-225,245-246
+core/sort.blood
+  s_e3f46b175a1b11::t_7ba9e0db61c4d3 26
+core/undo.blood
+  s_e3f46b175a1b11::t_c8cd2a880c4a76 29,74,77
+core/work.blood
+  s_e3f46b175a1b11::t_65f63a1583e9b2 31-37
+core/world_tests.blood
+  s_e3f46b175a1b11::t_ff1ccd02c3cc73 415-420
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "01641d38611437a3f905c6e20ca35eab6d2fcade9f0545d8fa7272f4e0a6749f",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}

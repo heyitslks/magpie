@@ -1,0 +1,31 @@
+app/footer.blood
+  s_e3f46b175a1b11::t_25154be0c79e98 28-34,36-39,53,55,57,59,65,70,72,76-80
+app/gallery.blood
+  s_e3f46b175a1b11::t_0f2dabf7f19014 46,54-62,69-70,73,76
+app/state.blood
+  s_e3f46b175a1b11::t_00829ee29d9c32 18,20-25,40,42,47-48,144-151,248,302,304,309,315-317,331,333,336-340,345-357
+app/state_tests.blood
+  s_e3f46b175a1b11::t_ceaccaa6c0971e 61,115,223,242-261
+app/view_tests.blood
+  s_e3f46b175a1b11::t_d2c03f5e075003 125
+app/words.blood
+  s_e3f46b175a1b11::t_2efd56094736f5 20-21,172-173
+app/words_tests.blood
+  s_e3f46b175a1b11::t_9281874846ac8e 59-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "38db01423d136f63b8105d72975a25d0d56309673532a45e5bb36e42eb3c3185",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}

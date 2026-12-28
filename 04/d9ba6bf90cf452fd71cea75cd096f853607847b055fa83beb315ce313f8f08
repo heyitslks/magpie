@@ -1,0 +1,23 @@
+app/desktop.blood
+  s_e3f46b175a1b11::t_5b4298c999b308 1-28
+app/package.blood
+  s_e3f46b175a1b11::t_a48b8646096ec4 1,5-11
+package.lock
+  s_e3f46b175a1b11::t_fb8f8311ffd638 3-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "04d9ba6bf90cf452fd71cea75cd096f853607847b055fa83beb315ce313f8f08",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
