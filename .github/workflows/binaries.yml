@@ -206,6 +206,9 @@ jobs:
           desktop-file-validate "$HOME/.local/share/applications/magpie.desktop"
 
       - name: It prints its version and draws a preview
+        # Without a screen, the window plays a few keys to itself. If one of
+        # them opened a dialog of the system, nobody could close it.
+        timeout-minutes: 3
         run: |
           case "$RUNNER_OS" in
             Linux) program=$HOME/.local/bin/magpie ;;

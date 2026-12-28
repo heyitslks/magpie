@@ -26,6 +26,8 @@ You can also name the folder on the command line. magpie then opens with its pre
 magpie ~/Downloads
 ```
 
+On macOS, the program for the command line is `/Applications/Magpie.app/Contents/MacOS/magpie`.
+
 ### What goes where
 
 - A file goes into the subfolder with the name of its extension in lower case. `Holiday.JPG` goes into `jpg`, and `backup.tar.gz` goes into `gz`.
@@ -233,7 +235,7 @@ This program is for machines like yours. `blood run tools -- build <platform> <f
 - "Never overwrites" has one exception. Some network drives cannot refuse a move onto a name that is taken. There, magpie first takes the new name with an empty file of its own and then moves the file over it. If another program puts its own file under exactly this name in the moment between the two steps, that file is lost. A crash in that moment can leave the empty file behind.
 - On FAT, exFAT and some network drives, the number by which the system knows a file can change. magpie uses that number after a crash, to find out whether the last move took place. If it has changed, that one file can stay in its subfolder after an undo.
 - A subfolder that magpie made stays after an undo if something is in it. That can be a file that you put there, or `.DS_Store`, which the Finder writes.
-- Only one open magpie can sort or undo at a time. A second one can show a preview, and says that it cannot write the log.
+- Only one open magpie can sort or undo at a time. A second one can show a preview, and says that another magpie is open.
 - Files whose names are not valid Unicode stay where they are.
 - The window is in English.
 
