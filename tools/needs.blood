@@ -11,12 +11,14 @@ struct Needs {
     oldest: str = ""
 }
 
-/// Functions that magpie has no use for, because it opens no connection and starts no program. The
-/// compiler proves the same from `caps` in app/package.blood, but for the C code of the window it
-/// takes the word of its authors. This looks at the result.
+/// Functions that open a network connection or start a program. magpie calls none of them itself.
+/// The compiler proves that for the Blood code from `caps` in app/package.blood, but for the C code
+/// of the window it takes the word of its authors. This looks for the names in the finished program.
 ///
-/// On Windows this says less about connections. Blood's runtime waits for events with the socket
-/// functions of Windows, so they are in every program.
+/// It does not see what the libraries of the system do for magpie. On Linux, libdbus talks to the
+/// session bus, and the libraries of Wayland and X11 talk to the screen. On Windows, the socket
+/// functions are in every program of Blood, whose runtime waits for events with them, so this says
+/// little about connections there.
 priv const UNWANTED: [str; 39] = [
     // A connection.
     "socket", "connect", "bind", "listen", "accept", "accept4", "getaddrinfo", "sendto", "recvfrom", "WSAConnect",

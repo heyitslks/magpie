@@ -16,7 +16,7 @@ body:
     id: proposal
     attributes:
       label: What magpie should do
-      description: The behaviour that you want. magpie opens no network connection and never overwrites a file, so a feature that needs either does not fit.
+      description: The behaviour that you want. magpie does not use the network and never overwrites a file, so a feature that needs either does not fit.
     validations:
       required: true
   - type: textarea

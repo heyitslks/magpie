@@ -246,7 +246,7 @@ test "a library says which Rust compiled it" {
     assert (try rust_of(b"nothing")) is .Err(_)
 }
 
-test "a program that can open a connection or start another program is refused" {
+test "a program that calls a network function or starts another program is refused" {
     assert unwanted(["read", "socket", "write", "posix_spawn", "OBJC_CLASS_$$_NSTask", "CreateProcessW", ".openURL:"])
         == ["socket", "posix_spawn", "OBJC_CLASS_$$_NSTask", "CreateProcessW", ".openURL:"]
     assert unwanted(["pthread_atfork", "renamex_np", "renameat2", "MoveFileExW", "OBJC_CLASS_$$_NSURL", ".application:openURLs:"]) == []

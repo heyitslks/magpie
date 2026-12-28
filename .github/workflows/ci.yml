@@ -41,9 +41,11 @@ jobs:
           window: false
 
       - name: Types, ownership and effects
-        # The compiler also proves here that the Blood code of magpie has no way
-        # to the network and starts no program, because app/package.blood grants
-        # neither. binaries.yml looks at the C code, in the finished program.
+        # The compiler also proves here that the Blood code of magpie calls no
+        # network function and starts no program, because app/package.blood
+        # grants neither. binaries.yml looks for such calls in the finished
+        # program, which has C code too. Neither sees what libdbus does, which
+        # talks to the session bus on Linux.
         run: blood check
 
       - name: Lint
@@ -114,8 +116,9 @@ jobs:
       # for what it misses, and at the C code, which it does not check.
       - name: Run the tests
         run: |
+          # It has no engine for the tests that draw from a tape.
           blood test core "--$SANITIZER" --timeout 300
-          blood test app "--$SANITIZER" --timeout 300
+          blood test app "--$SANITIZER" --timeout 300 --skip-tag tape
 
       # The tests above do not open the window. The thread sanitizer cannot run
       # here, because it finds races inside the driver that draws.
