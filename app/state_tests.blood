@@ -58,7 +58,7 @@ priv fn check_send(mut w: World, move m: Msg) needs { std.test.Asserts } {
     let order = w.s.update(move m)
     match order {
         .None => {}
-        .Some(.Collect) | .Some(.Stop) => {}
+        .Some(.Collect) | .Some(.Stop) | .Some(.Scroll { .. }) => {}
         .Some(.Glance) => { w.owed.push(.Glance) }
         .Some(.Pick) => {
             assert !run_owed
@@ -69,6 +69,7 @@ priv fn check_send(mut w: World, move m: Msg) needs { std.test.Asserts } {
             assert !run_owed
             assert w.s.tickets == before.tickets + 1
             match job {
+                .Recall => assert false
                 .Look { ticket, root, subfolders } => {
                     assert ticket == w.s.tickets
                     assert subfolders == w.s.subfolders
@@ -126,7 +127,7 @@ test "no order of clicks and answers breaks a rule" (seed: u64, mut t: std.Tape)
                     let what = any_action(mut t)
                     if w.s.allows(what) { check_send(mut w, .Do { what }) } else { check_unmoved(mut w, .Do { what }) }
                 }
-                3 => check_send(mut w, [Msg.Poll, .Glance, .Resized][t.pick(3)].clone())
+                3 => check_send(mut w, [Msg.Poll, .Glance, .Resized, .Scroll { step: .Down }][t.pick(4)].clone())
                 4 => check_unmoved(mut w, .Counted { ticket: w.s.tickets + 1, done: 7 })
                 5 => check_unmoved(mut w, .Ran { ticket: w.s.tickets + 1, report: .Ok(core.Report {}), last: .None })
                 _ => if w.owed.len() > 0 {

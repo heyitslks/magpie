@@ -7,6 +7,10 @@ namespace magpie
 @derive(Copy, Eq, Show)
 pub enum Action { Choose, Subfolders, Sort, Undo, Stop }
 
+/// How far a key moves the list.
+@derive(Copy, Eq, Show)
+pub enum Step { Up, Down, PageUp, PageDown, Top, Bottom }
+
 /// The folder and the list that stay on screen while there is no plan.
 @derive(Eq, Show)
 pub struct Shown { pub root: str, pub groups: Vec<core.Group> }
@@ -82,6 +86,7 @@ pub enum Msg {
     Seen { look: Look, now: Option<std.time.DateTime> }
     /// The window has a new size.
     Resized
+    Scroll { step: Step }
     Remembered { last: Last }
     Counted { ticket: u64, done: u64 }
     Found { ticket: u64, plan: Result<core.Plan, core.Refused> }
@@ -91,6 +96,8 @@ pub enum Msg {
 
 /// What the worker does. It drops a job whose ticket is no longer wanted.
 pub enum Job {
+    /// Find out what can be undone. This is the first job of every session.
+    Recall
     Look { ticket: u64, root: str, subfolders: bool }
     Sort { ticket: u64, plan: core.Plan }
     Undo { ticket: u64 }
@@ -100,6 +107,7 @@ pub enum Job {
 pub enum Order {
     Pick
     Glance
+    Scroll { step: Step }
     /// Bring every answer that has come in, and the last number.
     Collect
     /// No ticket is wanted from now on.
@@ -177,6 +185,7 @@ pub fn State.update(mut s: State, move m: Msg) -> Option<Order> {
             .None
         }
         .Resized => .None
+        .Scroll { step } => .Some(.Scroll { step })
         .Remembered { last } => {
             if s.last is .Unknown { s.last = move last }
             .None
