@@ -1,0 +1,87 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+/// The button at the right end of the footer.
+@derive(Copy, Eq, Show)
+pub enum Main {
+    /// The start page has its own.
+    None
+    /// The number of files is on the button when there is a plan with files.
+    Sort { files: u64 }
+    Stop
+}
+
+/// What the footer says and offers.
+@derive(Eq, Show)
+pub struct Footer {
+    pub status: str
+    pub facts: Vec<str> = []
+    /// From 0 to 1 while files are moved.
+    pub progress: Option<f32> = .None
+    pub main: Main = .Sort { files: 0 }
+}
+
+/// `.None` as long as there is nothing to say.
+pub fn State.footer(s: State) -> Option<Footer> {
+    let .Some(f) = s.footer_of_phase() else {
+        if s.dialog is .Failed { why } { return .Some(Footer { status: words.NO_DIALOG, facts: [why.clone()], main: .None }) }
+        return .None
+    }
+    let .Failed { why } = s.dialog else { return .Some(f) }
+    let facts: Vec<str> = [why.clone(), f.status.clone()]
+    for fact in f.facts { facts.push(fact.clone()) }
+    .Some(Footer { status: words.NO_DIALOG, facts, main: f.main })
+}
+
+priv fn State.footer_of_phase(s: State) -> Option<Footer> {
+    match s.phase {
+        .Start => match s.last {
+            .Unknown | .None => .None
+            .Run { run, at } => {
+                let facts: Vec<str> = []
+                if at is .Some(t) && s.now is .Some(now) { facts.push(words.when(t, now)) }
+                .Some(Footer { status: words.last_run(run.files, run.root), facts, main: .None })
+            }
+            .Unreadable { why } => .Some(Footer { status: words.NO_LOG, facts: [words.no_log(why)], main: .None })
+        }
+        .Looking { shown, seen, back, .. } => .Some(Footer {
+            status: words.looking(shown.root)
+            facts: s.around(back, [words.so_far(seen)])
+        })
+        .Ready { plan, back } => .Some(Footer {
+            status: words.preview(plan.moves.len(), plan.groups.len())
+            facts: s.around(back, words.skipped(plan.skipped))
+            main: .Sort { files: plan.moves.len() }
+        })
+        .Sorting { done, all, .. } => .Some(Footer { status: words.sorting(done, all), progress: .Some(share_of(done, all)), main: .Stop })
+        .Undoing { of, done, all, .. } => .Some(Footer { status: words.undoing(done, all, of), progress: .Some(share_of(done, all)), main: .Stop })
+        .Done { all, report, .. } => .Some(Footer { status: words.sorted(report, all), facts: words.sorted_facts(report) })
+        .Refused { why, back, .. } => {
+            let (status, reason) = match why {
+                .System => (words.SYSTEM_FOLDER.clone(), words.SYSTEM_FOLDER_WHY.clone())
+                .Closed { why } => (words.CLOSED.clone(), words.closed(why))
+            }
+            .Some(Footer { status, facts: s.around(back, [reason]) })
+        }
+        .Halted { why, .. } => .Some(Footer { status: words.HALTED, facts: s.around(.None, [words.halted(why)]) })
+    }
+}
+
+/// `facts` with what the last undo did before them, and the run that Undo would take back after them.
+priv fn State.around(s: State, back: Option<PutBack>, move facts: Vec<str>) -> Vec<str> {
+    let out = match back {
+        .Some(b) => words.put_back(b.report, b.root)
+        .None => []
+    }
+    for fact in facts { out.push(fact.clone()) }
+    match s.last {
+        .Run { run, .. } => { out.push(words.last_run(run.files, run.root)) }
+        .Unreadable { .. } => { out.push(words.NO_LOG.clone()) }
+        .Unknown | .None => {}
+    }
+    out
+}
+
+priv fn share_of(done: u64, all: u64) -> f32 { if all == 0 { 0.0 } else { done.to_f32() / all.to_f32() } }

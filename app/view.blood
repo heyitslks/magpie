@@ -1,0 +1,138 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+priv const SIDE: f32 = 24.0
+
+/// The height of a row of the list.
+pub const ROW: f32 = 36.0
+
+/// How much of the top of the window the system draws its own buttons over. On the Mac `ui` gives
+/// the title bar to the program; elsewhere it is outside of the window.
+pub fn title_bar() -> f32 { if std.os.macos() { 32.0 } else { 0.0 } }
+
+/// Draws `s` under a title bar of `top` points.
+pub fn draw(s: State, top: f32, mut v: ui.View<Msg>) {
+    let p = s.look.paint()
+    v.key(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true }, .Do { what: .Choose })
+    let steps: [(ui.KeyIn, Step); 6] = [(.Up, .Up), (.Down, .Down), (.PageUp, .PageUp), (.PageDown, .PageDown), (.Home, .Top), (.End, .Bottom)]
+    for (key, step) in steps { v.key(key, ui.Mods {}, .Scroll { step }) }
+    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.ground) }) }) { mut v =>
+        v.spacer("title bar", .Fill, .Fixed { pt: top })
+        match s.root() {
+            .None => start(mut v, p, s)
+            .Some(root) => {
+                folder(mut v, p, s, root)
+                line(mut v, if s.allows(.Subfolders) { p.hairline } else { p.off().hairline }, "under folder")
+                list(mut v, if s.phase is .Looking { .. } { p.off() } else { p.clone() }, s)
+            }
+        }
+        if s.footer() is .Some(f) {
+            line(mut v, p.hairline, "over footer")
+            footer(mut v, p, s, f)
+        }
+    }
+}
+
+priv fn line(mut v: ui.View<Msg>, color: ui.Color, key: str) {
+    v.rect(key, ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(color) }) })
+}
+
+priv fn start(mut v: ui.View<Msg>, p: Paint, s: State) {
+    v.col("start", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center }) { mut v =>
+        one_line(mut v, "title", words.CHOOSE_TITLE, font(20.0, 26.0, ui.FACE_SEMIBOLD, .Center), p.ink)
+        v.describe_heading()
+        paragraph(mut v, "what", words.CHOOSE_TEXT, 280.0, font(13.0, 20.0, ui.FACE_REGULAR, .Center), p.label)
+        button(mut v, p, s, "choose", words.CHOOSE, .Wing, .Choose)
+    }
+}
+
+priv fn folder(mut v: ui.View<Msg>, p: Paint, s: State, root: str) {
+    let gap: f32 = 16.0
+    let small = font(12.0, 16.0, ui.FACE_REGULAR)
+    let room = v.vp().w - 2.0 * SIDE - gap - button_width(mut v, words.CHANGE, .Small)
+    let path = shortened(mut v, root, room, small)
+    v.col("folder", ui.Box { pad: ui.Insets { left: SIDE, top: SIDE, right: SIDE, bottom: 11.0 }, gap: 11.0 }) { mut v =>
+        v.row("top", ui.Box { gap, align: .Center }) { mut v =>
+            v.col("where", ui.Box { gap: 2.0 }) { mut v =>
+                one_line(mut v, "name", words.name_of(root), font(20.0, 26.0, ui.FACE_SEMIBOLD), p.ink)
+                v.describe_heading()
+                one_line(mut v, "path", path, small, p.label)
+            }
+            button(mut v, p, s, "change", words.CHANGE, .Small, .Choose)
+        }
+        checkbox(mut v, p, s, "subfolders", words.SUBFOLDERS, s.subfolders, .Subfolders)
+    }
+}
+
+priv fn list(mut v: ui.View<Msg>, p: Paint, s: State) {
+    let groups = s.groups()
+    let most: u64 = 1
+    for g in groups { most = std.num.max(most, g.files) }
+    let name = v.style(ui.Style { font: font(13.0, 18.0, ui.FACE_MEDIUM), color: .Some(p.ink) })
+    let count = v.style(ui.Style { font: font(13.0, 18.0, digits(), .Right), color: .Some(p.ink) })
+    let bar = v.style(ui.Style { radius: 2.0, bg: .Some(p.ink) })
+    v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(SIDE, 8.0) }) { mut v =>
+        for i in 0..groups.len() {
+            let g = groups[i]
+            v.row_ix(i, ui.Box { h: .Fixed { pt: ROW }, gap: 16.0, align: .Center }) { mut v =>
+                v.text_box("name", g.folder, .Fixed { pt: 88.0 }, .Fixed { pt: 18.0 }, name)
+                v.describe(0, words.files(g.files))
+                share(mut v, "bar", ui.Box { h: .Fixed { pt: 4.0 } }, g.files.to_f32() / most.to_f32(), 6.0, bar)
+                v.text_box("count", words.number(g.files), .Fixed { pt: 56.0 }, .Fixed { pt: 18.0 }, count)
+                v.decorative()
+            }
+        }
+    }
+}
+
+priv fn footer(mut v: ui.View<Msg>, p: Paint, s: State, f: Footer) {
+    v.row("footer", ui.Box { pad: ui.Insets { left: SIDE, top: 16.0, right: SIDE, bottom: SIDE }, gap: 8.0, align: .Center }) { mut v =>
+        v.col("says", ui.Box { gap: if f.progress is .Some(_) { 6.0 } else { 2.0 } }) { mut v =>
+            lines(mut v, "status", f.status, font(13.0, 18.0, ui.FACE_MEDIUM), p.ink)
+            if f.progress is .Some(part) { progress(mut v, p, "progress", part) }
+            if f.facts.len() > 0 {
+                v.col("facts", ui.Box {}) { mut v =>
+                    for i in 0..f.facts.len() { lines(mut v, "$i", f.facts[i], font(12.0, 16.0, ui.FACE_REGULAR), p.label) }
+                }
+            }
+        }
+        if !s.running() { button(mut v, p, s, "undo", words.UNDO, .Quiet, .Undo) }
+        match f.main {
+            .None => {}
+            .Sort { files } => {
+                let label = if files == 0 { words.SORT.clone() } else { words.sort(files) }
+                button(mut v, p, s, "main", label, .Wing, .Sort)
+            }
+            .Stop => button(mut v, p, s, "main", words.STOP, .Strong, .Stop)
+        }
+    }
+}
+
+/// The window itself, 480 by 640 points under a title bar of `top` points.
+pub fn window(s: State, top: f32, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    let kind: ui.app.WindowKind = .Standard {
+        initial_size: ui.app.Size { w: 480.0, h: 640.0 + top }
+        min: .Some(ui.app.Size { w: 400.0, h: 420.0 + top })
+    }
+    sh.window_with(ui.app.MAIN, "magpie", ui.app.WindowSpec { kind, theme: s.look.theme() })
+    sh.on_change { _info => .Resized }
+}
+
+/// Moves the list as the mouse wheel does. `ui` has no key for that, and no effect either.
+pub fn Step.scroll(by: Step, mut scene: ui.Scene<Msg>) {
+    let list = ui.key("root").child("list")
+    let .Some(area) = scene.rect_of(list) else { return }
+    let .Some(range) = scene.scroll_range(area.x + area.w / 2.0, area.y + area.h / 2.0) else { return }
+    let page = std.num.max(ROW, area.h - ROW)
+    let dy = match by {
+        .Up => -ROW
+        .Down => ROW
+        .PageUp => -page
+        .PageDown => page
+        .Top => -range.most
+        .Bottom => range.most
+    }
+    if scene.eph.scroll_by(list, dy, range.most, scene.now_ns) { scene.invalidate() }
+}
