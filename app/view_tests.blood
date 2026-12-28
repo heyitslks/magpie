@@ -1,0 +1,175 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+/// A window without a screen, and every message that it sent.
+struct Bench { scene: ui.Scene<Msg>, shell: ui.Window, s: State, sent: Vec<Msg> }
+
+priv fn bench(s: State, w: f32 = 480.0, h: f32 = 640.0) -> Bench {
+    let b = Bench { scene: ui.Scene.open<Msg>(256, w, h), shell: ui.Window.headless(s.look.theme()), s: s.clone(), sent: [] }
+    b.step()
+    b
+}
+
+priv fn Bench.step(mut b: Bench) {
+    let _ = b.scene.step_with(b.s, mut b.shell, ui.OutlineText {}) { s, mut v => draw(s, 0.0, mut v) }
+}
+
+priv fn Bench.press(mut b: Bench, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    let app = (b.s.clone(), std.mem.take(mut b.sent))
+    b.scene.input_with(mut app, .Key { key, mods }, { app, mut v => draw(app.0, 0.0, mut v) }, { mut app, move m, move c =>
+        app.1.push(move m)
+        c
+    })
+    b.sent = move app.1
+    b.step()
+}
+
+/// What a screen reader says from top to bottom, without the boxes around it.
+priv fn Bench.said(b: Bench) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in b.scene.slab.shown.id {
+        let t = b.scene.a11y.speak(id)
+        if t != "" && t != "group" && t != "scroll area" { out.push(t) }
+    }
+    out
+}
+
+/// The end of what the picture `name` says must be `footer`, in both looks.
+priv fn check_footer(name: str, footer: Vec<str>) needs { std.test.Asserts } fails { std.NotFound } {
+    for look in [Look.Light, .Dark] {
+        let s = gallery.state_of(name)?
+        s.look = look
+        let said = bench(s).said()
+        assert said.len() >= footer.len()
+        assert said[said.len() - footer.len()..said.len()].to_vec() == footer
+    }
+}
+
+test "the start page says what magpie does and offers the last run" {
+    assert bench(gallery.state_of("start")?).said() == [
+        "Choose a folder to sort, heading"
+        "Files go into subfolders named after their extension. You see the result before anything moves., text"
+        "Choose folder???, button"
+        "Last run: 342 files in Downloads, text"
+        "Today at 14:32, text"
+        "Undo, button"
+    ]
+    assert bench(gallery.state_of("start-first")?).said().len() == 3
+}
+
+test "a preview names the folder, every group and what will happen" {
+    assert bench(gallery.state_of("ready")?).said() == [
+        "Downloads, heading"
+        "/Users/ada/Downloads, text"
+        "Change???, button"
+        "Include subfolders, switch"
+        "png, text, 128 files"
+        "jpg, text, 96 files"
+        "pdf, text, 41 files"
+        "psd, text, 27 files"
+        "zip, text, 19 files"
+        "mp4, text, 14 files"
+        "cmo3, text, 9 files"
+        "docx, text, 5 files"
+        "other, text, 3 files"
+        "342 files into 9 folders, text"
+        "4 hidden files stay where they are, text"
+        "Undo, button, dimmed"
+        "Sort 342 files, button"
+    ]
+}
+
+test "a run switches everything off but Stop" {
+    let said = bench(gallery.state_of("sorting")?).said()
+    assert said.contains("Change???, button, dimmed")
+    assert said.contains("Include subfolders, switch, dimmed")
+    assert !said.contains("Undo, button")
+}
+
+test "the footer of every phase" {
+    check_footer("start-no-log", ["The last run can't be undone, text", "Its log can't be read: the system does not allow it, text", "Undo, button, dimmed"])?
+    check_footer("looking", ["Looking through Downloads, text", "1,204 files so far, text", "Undo, button, dimmed", "Sort, button, dimmed"])?
+    check_footer("ready-empty", ["Nothing to sort here, text", "4 hidden files stay where they are, text", "Undo, button, dimmed", "Sort, button, dimmed"])?
+    check_footer("ready-other-run", ["4 hidden files stay where they are, text", "Last run: 27 files in Desktop, text", "Undo, button", "Sort 342 files, button"])?
+    check_footer("ready-undone", ["342 files into 9 folders, text", "342 files are back in Downloads, text", "4 hidden files stay where they are, text", "Undo, button, dimmed", "Sort 342 files, button"])?
+    check_footer("ready-no-dialog", ["The folder dialog did not open, text", "No folder dialog answered on this desktop, text", "342 files into 9 folders, text", "4 hidden files stay where they are, text", "Undo, button, dimmed", "Sort 342 files, button"])?
+    check_footer("sorting", ["Sorting 214 of 342, text", "Stop, button"])?
+    check_footer("sorting-stopped", ["Sorting 214 of 342, text", "Stop, button, dimmed"])?
+    check_footer("undoing", ["Putting 40 of 342 back into Downloads, text", "Stop, button"])?
+    check_footer("done", ["342 files sorted, text", "2 got a number, because the name was taken, text", "Undo, button", "Sort, button, dimmed"])?
+    check_footer("done-stopped", ["214 of 342 files sorted, text", "You stopped it, so the rest is where it was, text", "Undo, button", "Sort, button, dimmed"])?
+    check_footer("done-failed", ["337 of 342 files sorted, text", "2 got a number, because the name was taken, text", "5 did not move, the first because the system did not allow it, text", "Undo, button", "Sort, button, dimmed"])?
+    check_footer("refused-system", ["This folder belongs to the system, text", "magpie does not sort it, so nothing here can break, text", "Undo, button, dimmed", "Sort, button, dimmed"])?
+    check_footer("refused-closed", ["This folder can't be opened, text", "The system does not allow it, text", "Last run: 342 files in Downloads, text", "Undo, button", "Sort, button, dimmed"])?
+    check_footer("halted", ["magpie stopped, text", "Nothing more was moved, because the log of the moves can't be written: the system does not allow it, text", "Last run: 57 files in Downloads, text", "Undo, button", "Sort, button, dimmed"])?
+}
+
+test "Tab reaches every control that is on, and Space and Enter work on it" {
+    let s = gallery.state_of("ready-other-run")?
+    let b = bench(s)
+    let reached: Vec<str> = []
+    for key in [ui.KeyIn.Space, .Enter, .Space, .Enter] {
+        b.press(.Tab)
+        reached.push(b.scene.a11y.speak(b.scene.focused()))
+        b.press(key)
+    }
+    assert reached == ["Change???, button", "Include subfolders, switch", "Undo, button", "Sort 342 files, button"]
+    let did: Vec<Action> = []
+    for m in b.sent { if m is .Do { what } { did.push(what) } }
+    assert did == [.Choose, .Subfolders, .Undo, .Sort]
+}
+
+test "Tab passes over what is off" {
+    let b = bench(gallery.state_of("sorting")?)
+    b.press(.Tab)
+    assert b.scene.a11y.speak(b.scene.focused()) == "Stop, button"
+    b.press(.Tab)
+    assert b.scene.a11y.speak(b.scene.focused()) == "Stop, button"
+}
+
+test "a shortcut picks a folder" {
+    let b = bench(gallery.state_of("start")?)
+    b.press(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true })
+    assert b.sent.len() == 1 && b.sent[0] is .Do { what: .Choose }
+}
+
+test "keys move the list to its end and no further" {
+    let b = bench(gallery.state_of("ready-many")?)
+    let list = ui.key("root").child("list")
+    Step.PageDown.scroll(mut b.scene)
+    b.step()
+    let page = b.scene.scroll_of(list)
+    assert page > 300.0
+    Step.Up.scroll(mut b.scene)
+    assert b.scene.scroll_of(list) == page - ROW
+    Step.Bottom.scroll(mut b.scene)
+    let end = b.scene.scroll_of(list)
+    Step.Down.scroll(mut b.scene)
+    assert b.scene.scroll_of(list) == end
+    Step.Top.scroll(mut b.scene)
+    assert b.scene.scroll_of(list) == 0.0
+}
+
+test "only the list grows with the window" {
+    let list = ui.key("root").child("list")
+    let small = bench(gallery.state_of("sorting")?, 480.0, 640.0).scene.rect_of(list) ?? ui.Rect.zero()
+    let large = bench(gallery.state_of("sorting")?, 480.0, 900.0).scene.rect_of(list) ?? ui.Rect.zero()
+    assert small.h == 440.0
+    assert large.h == small.h + 260.0
+    assert small.y == large.y
+}
+
+test "a long path loses its middle" (seed: u64, mut t: std.Tape) {
+    for _ in 0..40 {
+        let widths = t.vec<f32>(60) { mut t => 1.0 + t.pick(12).to_f32() }
+        let room = t.pick(200).to_f32()
+        let (head, tail) = kept(widths, room)
+        assert head <= tail && tail <= widths.len()
+        let used: f32 = 0.0
+        for i in 0..widths.len() { if i < head || i >= tail { used += widths[i] } }
+        assert used <= room
+        assert head == tail || used + 13.0 > room
+    }
+}

@@ -1,0 +1,105 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+/// Every state of the window with made-up files, to look at and to test.
+namespace magpie.gallery
+
+pub struct Picture { pub name: str, pub state: magpie.State }
+
+priv const HOME: str = "/Users/ada/Downloads"
+priv const FILES: u64 = 342
+
+priv fn local(hour: std.time.Hour, minute: std.time.Minute) -> std.time.DateTime {
+    std.time.DateTime {
+        date: std.time.Date { year: 2026, month: 3, day: 9 }
+        time: std.time.TimeOfDay { hour, minute, second: 0, nano: 0 }
+    }
+}
+
+priv fn groups() -> Vec<core.Group> {
+    let counts: [(str, u64); 9] = [("png", 128), ("jpg", 96), ("pdf", 41), ("psd", 27), ("zip", 19), ("mp4", 14), ("cmo3", 9), ("docx", 5), ("other", 3)]
+    [core.Group { folder: name.clone(), files } for (name, files) in counts]
+}
+
+priv fn many() -> Vec<core.Group> { [core.Group { folder: "ext${1000 - i}", files: 3 * (1000 - i) } for i in 0..1000] }
+
+priv fn plan(root: str, move groups: Vec<core.Group>, skipped: core.Skipped) -> core.Plan {
+    let moves: Vec<core.Planned> = []
+    for g in groups {
+        for i in 0..g.files { moves.push(core.Planned { from: "$i.${g.folder}", folder: g.folder.clone(), name: "$i.${g.folder}" }) }
+    }
+    core.Plan { root: root.clone(), moves, groups: move groups, skipped }
+}
+
+priv fn shown() -> magpie.Shown { magpie.Shown { root: HOME, groups: groups() } }
+
+priv fn run(root: str, files: u64) -> magpie.Last {
+    .Run { run: core.LastRun { root: root.clone(), files, at: 0 }, at: .Some(local(14, 32)) }
+}
+
+priv fn state(phase: magpie.Phase, last: magpie.Last = .None) -> magpie.State {
+    magpie.State { system: .Mac, look: .Light, now: .Some(local(15, 0)), phase: phase.clone(), last: last.clone() }
+}
+
+pub fn pictures() -> Vec<Picture> {
+    let hidden = core.Skipped { hidden: 4 }
+    let undone: Option<magpie.PutBack> = .Some(magpie.PutBack { root: HOME, report: core.Report { moved: FILES } })
+    let long = "/Users/ada/Library/Mobile Documents/Pictures of the summer/2025/Unsorted from the old laptop"
+    let stopped = core.Report { moved: 214, stopped: true }
+    let troubled = core.Report { moved: 337, numbered: 2, failed: 5, why: .Some(.Denied) }
+    let out: Vec<Picture> = [
+        Picture { name: "start", state: state(.Start, run(HOME, FILES)) }
+        Picture { name: "start-first", state: state(.Start) }
+        Picture { name: "start-no-log", state: state(.Start, .Unreadable { why: .Denied }) }
+        Picture { name: "looking", state: state(.Looking { shown: magpie.Shown { root: HOME, groups: [] }, ticket: 1, seen: 1204, back: .None }) }
+        Picture { name: "looking-again", state: state(.Looking { shown: shown(), ticket: 2, seen: 80, back: .None }) }
+        Picture { name: "ready", state: state(.Ready { plan: plan(HOME, groups(), hidden), back: .None }) }
+        Picture { name: "ready-other-run", state: state(.Ready { plan: plan(HOME, groups(), hidden), back: .None }, run("/Users/ada/Desktop", 27)) }
+        Picture { name: "ready-empty", state: state(.Ready { plan: plan(HOME, [], hidden), back: .None }) }
+        Picture { name: "ready-long", state: state(.Ready { plan: plan(long, groups(), core.Skipped { hidden: 1204, links: 2, unreadable: 1, closed: 3 }), back: .None }) }
+        Picture { name: "ready-many", state: state(.Ready { plan: plan(HOME, many(), core.Skipped {}), back: .None }) }
+        Picture { name: "ready-undone", state: state(.Ready { plan: plan(HOME, groups(), hidden), back: undone }) }
+        Picture { name: "sorting", state: state(.Sorting { shown: shown(), ticket: 1, done: 214, all: FILES, stopping: false }) }
+        Picture { name: "sorting-stopped", state: state(.Sorting { shown: shown(), ticket: 1, done: 214, all: FILES, stopping: true }) }
+        Picture { name: "undoing", state: state(.Undoing { shown: shown(), of: HOME, ticket: 1, done: 40, all: FILES, stopping: false }, run(HOME, FILES)) }
+        Picture { name: "done", state: state(.Done { shown: shown(), all: FILES, report: core.Report { moved: FILES, numbered: 2 } }, run(HOME, FILES)) }
+        Picture { name: "done-stopped", state: state(.Done { shown: shown(), all: FILES, report: stopped }, run(HOME, 214)) }
+        Picture { name: "done-failed", state: state(.Done { shown: shown(), all: FILES, report: troubled }, run(HOME, 337)) }
+        Picture { name: "refused-system", state: state(.Refused { root: "/", why: .System, back: .None }) }
+        Picture { name: "refused-closed", state: state(.Refused { root: "/Users/ada/Desktop", why: .Closed { why: .Denied }, back: .None }, run(HOME, FILES)) }
+        Picture { name: "halted", state: state(.Halted { shown: shown(), why: .Denied }, run(HOME, 57)) }
+    ]
+    let ticked = state(.Ready { plan: plan(HOME, groups(), hidden), back: .None })
+    ticked.subfolders = true
+    out.push(Picture { name: "ready-subfolders", state: ticked })
+    let shut = state(.Ready { plan: plan(HOME, groups(), hidden), back: .None })
+    shut.dialog = .Failed { why: "No folder dialog answered on this desktop" }
+    out.push(Picture { name: "ready-no-dialog", state: shut })
+    out
+}
+
+pub fn state_of(name: str) -> magpie.State fails { std.NotFound } {
+    for p in pictures() { if p.name == name { return p.state.clone() } }
+    fail std.NotFound {}
+}
+
+/// Shows one picture: `gallery NAME light|dark --headless-render out.png --frames 2`. Without a name
+/// that it knows it prints all names.
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio, ui.WindowHost } {
+        let args = std.os.args()
+        let name = if args.len() > 0 { args[0].clone() } else { "" }
+        let look: magpie.Look = if args.len() > 1 && args[1] == "dark" { .Dark } else { .Light }
+        if (try state_of(name)).ok() is .Some(found) {
+            let s = found.clone()
+            s.look = look
+            let r = ui.app.Runner.open<ui.app.Main, magpie.Msg>()
+            while r.next(mut s, { s, mut sh => magpie.window(s, 0.0, mut sh) }, { _w, s, mut v => magpie.draw(s, 0.0, mut v) }, { mut _s, move _m, mut _c => }) {}
+            r.close()
+            return 0
+        }
+        let names = ""
+        for picture in pictures() { names.push("${picture.name}\n") }
+        if (try std.sys.Stdio.write_out(names)) is .Ok(_) { 0 } else { 1 }
+    }
+}
