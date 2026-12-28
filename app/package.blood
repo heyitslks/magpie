@@ -1,0 +1,6 @@
+Package {
+    name: "magpie"
+    entry: "magpie.main"
+    caps: []
+    deps: [Dep { name: "core", source: .Workspace }]
+}

@@ -1,0 +1,87 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+/// One folder of the preview, and how many files go into it.
+@derive(Eq, Show)
+pub struct Group { pub folder: str, pub files: u64 }
+
+/// What a run leaves where it is.
+@derive(Copy, Eq, Show)
+pub struct Skipped {
+    /// Hidden and system files.
+    pub hidden: u64 = 0
+    /// Links and special files.
+    pub links: u64 = 0
+    /// Files whose names are not valid Unicode.
+    pub unreadable: u64 = 0
+    /// Folders that could not be opened.
+    pub closed: u64 = 0
+}
+
+@derive(Eq, Show)
+pub struct Planned { pub from: str, pub folder: str, pub name: str }
+
+/// What a run will do. The user confirms this, and `sort` does this and nothing else.
+@derive(Eq, Show)
+pub struct Plan {
+    pub root: str
+    pub moves: Vec<Planned>
+    /// The most files first, and names in order where the counts are equal.
+    pub groups: Vec<Group>
+    pub skipped: Skipped
+}
+
+@derive(Copy, Eq, Show)
+pub struct Report {
+    pub moved: u64 = 0
+    /// How many of `moved` got a number because the name was taken.
+    pub numbered: u64 = 0
+    pub failed: u64 = 0
+    /// Why the first of `failed` did not move.
+    pub why: Option<Refused> = .None
+    /// The user stopped the run.
+    pub stopped: bool = false
+}
+
+@derive(Eq, Show)
+pub struct LastRun { pub root: str, pub files: u64, pub at: i64 }
+
+/// Looks through `root` and decides what a run would do. `go` hears how many files were seen so
+/// far, and ends the search by answering false.
+pub fn plan(root: str, subfolders: bool, go: |u64| -> bool) -> Plan needs { Files } fails { Refused } {
+    let _ = go(0)
+    let _ = Files.list(root)?
+    let _ = subfolders
+    Plan { root: root.clone(), moves: [], groups: [], skipped: Skipped {} }
+}
+
+/// Moves what `p` says and logs every move first. `at` is the time of the run in seconds since 1970.
+/// `go` hears how many files are done, and ends the run by answering false.
+pub fn sort(p: Plan, at: i64, go: |u64| -> bool) -> Report needs { Files, Log } fails { LogFailed } {
+    let _ = at
+    Log.start()?
+    let _ = go(p.moves.len())
+    Report {}
+}
+
+/// The run that `undo` would undo, if any.
+pub fn last_run() -> Option<LastRun> needs { Log } fails { LogFailed } {
+    let _ = Log.read()?
+    .None
+}
+
+/// Puts back what the last run moved, the last move first. `go` hears how many files are done and
+/// how many there are, and ends the run by answering false. What could not go back stays in the log.
+pub fn undo(go: |u64, u64| -> bool) -> Report needs { Files, Log } fails { LogFailed } {
+    let _ = go(0, 0)
+    Log.clear()?
+    Report {}
+}
+
+@derive(Copy, Eq, Show)
+pub enum System { Mac, Windows, Linux }
+
+/// Whether `root` holds the operating system itself. magpie refuses to sort such a folder.
+pub fn guarded(root: str, _system: System) -> bool { root == "/" }

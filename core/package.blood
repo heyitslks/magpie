@@ -1,0 +1,9 @@
+/// Everything that magpie decides: which folder a file belongs in, what a run moves, what the log
+/// says, and how a run is undone. It reaches the disk only through `core.Files` and `core.Log`.
+Package {
+    name: "core"
+    caps: []
+    test_caps: [.Env, .Fs, .Stdio]
+    deps: []
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}
