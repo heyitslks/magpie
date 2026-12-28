@@ -1,0 +1,107 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+/// The lines of the log, and what happens when they are not what magpie wrote.
+namespace core
+
+/// Two files sorted into one new folder, and the log of it.
+priv fn after_a_run() -> World fails { Refused, LogFailed } {
+    let w = World.on(Manners {}).with(["ä.png", "in/b.png"])
+    let p = w.plan(true)?
+    let _ = w.sort(p)?
+    w
+}
+
+priv const RUN: str = "{\"run\":{\"version\":1,\"root\":\"/home/ada/in\",\"at\":1700000000}}\n"
+priv const MOVE: str = "{\"move\":{\"from\":\"a.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n"
+
+test "the lines of a run and of an undo" {
+    let w = after_a_run()?
+    let lines = std.text.split(w.log ?? "", "\n")
+    assert lines[0] == "{\"run\":{\"version\":1,\"root\":\"/home/ada/in\",\"at\":1700000000}}"
+    assert lines[1] == "{\"make\":{\"folder\":\"png\"}}"
+    assert lines[2] == "{\"move\":{\"from\":\"\\u00e4.png\",\"to\":\"png/\\u00e4.png\",\"low\":2,\"high\":0}}"
+    assert lines[3] == "{\"move\":{\"from\":\"in/b.png\",\"to\":\"png/b.png\",\"low\":4,\"high\":0}}"
+    assert lines[4] == "" && lines.len() == 5
+    let _ = w.undo_until({ _, _ => false })?
+    let lines = std.text.split(w.log ?? "", "\n")
+    assert lines[4] == "{\"undo\":{\"happened\":true}}"
+    assert lines[5] == "{\"back\":{\"step\":2,\"to\":\"in/b.png\",\"low\":4,\"high\":0}}"
+    // Somebody takes the name between the look and the move.
+    let w = World.on(Manners {}).with(["a.png"])
+    let p = w.plan(false)?
+    w.thief = .Some(5)
+    assert w.sort(p)? == Report { moved: 1, numbered: 1 }
+    let lines = std.text.split(w.log ?? "", "\n")
+    assert lines[3] == "\"failed\""
+    assert lines[4] == "{\"move\":{\"from\":\"a.png\",\"to\":\"png/a (1).png\",\"low\":2,\"high\":0}}"
+    assert w.paths() == ["png", "png/a (1).png", "png/a.png"]
+    assert w.undo()? == Report { moved: 1 }
+    assert w.paths() == ["a.png", "png", "png/a.png"]
+}
+
+test "a log that is cut off anywhere still undoes the operations that it holds" {
+    let whole = after_a_run()?
+    let log = whole.log ?? ""
+    let before = World.on(Manners {}).with(["ä.png", "in/b.png"]).tree()
+    let last = std.text.rfind(log[..log.len() - 1], "\n") ?? 0
+    for n in last + 1..log.len() + 1 {
+        let w = whole.clone()
+        w.log = .Some(log[..n].clone())
+        // Nothing cuts off a line that an operation already followed, so only the last file may stay.
+        let report = w.undo()?
+        std.test.assert_eq("${log[last..n]}", report.failed, 0)
+        std.test.assert_eq("${log[last..n]}", w.tree() == before, n + 1 >= log.len())
+        assert w.find("/home/ada/in/ä.png") is .Some(_)
+    }
+}
+
+test "a log that magpie did not write moves nothing" {
+    for bad in [
+        // Not a log, and a log of another format or root.
+        "hello\nworld\n", "[]\n", "{}\n", MOVE, "\"failed\"\n",
+        "{\"run\":{\"version\":2,\"root\":\"/home/ada/in\",\"at\":0}}\n$MOVE", "{\"run\":{\"version\":1,\"root\":\"in\",\"at\":0}}\n$MOVE",
+        "{\"run\":{\"version\":1,\"root\":\"\",\"at\":0}}\n$MOVE", "{\"run\":{\"version\":1,\"root\":\"/home/ada/in\",\"at\":0,\"x\":1}}\n$MOVE",
+        // A damaged line before others.
+        "$RUN{\"move\":{\"from\"\n$MOVE", "$RUN$MOVE{\"what\":1}\n", "$RUN$RUN$MOVE", "$RUN\"failed\"\n$MOVE", "$RUN$MOVE\"failed\"\n\"failed\"\n",
+        // Paths that lead out of the root, or that no program would write.
+        "$RUN{\"move\":{\"from\":\"../a.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n",
+        "$RUN{\"move\":{\"from\":\"a.png\",\"to\":\"/etc/hosts\",\"low\":2,\"high\":0}}\n",
+        "$RUN{\"move\":{\"from\":\"in/../../a.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n",
+        "$RUN{\"move\":{\"from\":\"a.png\",\"to\":\"png//a.png\",\"low\":2,\"high\":0}}\n",
+        "$RUN{\"move\":{\"from\":\"\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n", "$RUN{\"make\":{\"folder\":\"in/png\"}}\n",
+        "$RUN{\"move\":{\"from\":\"a\\u0000.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n", "$RUN{\"make\":{\"folder\":\"..\"}}\n",
+        // Steps that are not there, or that are done already.
+        "$RUN$MOVE{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":1,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
+        "$RUN$MOVE{\"undo\":{\"happened\":false}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
+        "$RUN{\"make\":{\"folder\":\"png\"}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
+        "$RUN$MOVE{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
+    ] {
+        let w = World.on(Manners {}).with(["png/a.png", "a", "in/b.png"])
+        let before = w.tree()
+        w.log = .Some(bad.clone())
+        std.test.assert_eq(bad, (try w.last_run()) is .Err(LogFailed { why: .Other(0) }), true)
+        std.test.assert_eq(bad, (try w.undo()) is .Err(LogFailed { why: .Other(0) }), true)
+        assert w.changes == 0 && w.tree() == before && w.log == .Some(bad.clone())
+    }
+}
+
+test "a path that leaves the root only on Windows is damage there and a name elsewhere" {
+    for path in ["..\\\\a.png", "C:a.png", "a.png:b"] {
+        let line = "{\"move\":{\"from\":\"$path\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n"
+        let w = World.on(Manners { cased: false, windows: true }).with(["png/a.png"])
+        w.log = .Some("{\"run\":{\"version\":1,\"root\":\"C:\\\\Users\\\\ada\\\\In\",\"at\":0}}\n$line")
+        std.test.assert_eq(path, (try w.undo()) is .Err(LogFailed { why: .Other(0) }), true)
+        let w = World.on(Manners {}).with(["png/a.png"])
+        w.log = .Some("$RUN$line")
+        std.test.assert_eq(path, w.undo()?, Report { moved: 1 })
+    }
+}
+
+test "an empty log and a torn first line are no run" {
+    for text in ["", "\n", "{\"run\":{\"ver"] {
+        let w = World.on(Manners {}).with(["png/a.png"])
+        w.log = .Some(text.clone())
+        assert w.last_run()? is .None && w.undo()? == Report {}
+    }
+}

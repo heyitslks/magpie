@@ -1,0 +1,232 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+/// Sorts everything below the root, subfolders included.
+priv fn sorted(mut w: World) -> Report fails { Refused, LogFailed } {
+    let p = w.plan(true)?
+    w.sort(p)?
+}
+
+test "a run moves each file into its folder, and an undo restores everything" {
+    let w = World.on(Manners {}).with(["a.png", "b.jpg", "in/c.png", "README", "png/old.png"])
+    let before = w.tree()
+    assert sorted(mut w)? == Report { moved: 4 }
+    assert w.paths() == ["in", "jpg", "jpg/b.jpg", "other", "other/README", "png", "png/a.png", "png/c.png", "png/old.png"]
+    assert w.last_run()? == .Some(LastRun { root: "/home/ada/in", files: 4, at: 1_700_000_000 })
+    assert w.undo()? == Report { moved: 4 }
+    assert w.tree() == before
+    assert w.log is .None && w.last_run()? is .None
+    assert w.undo()? == Report {}
+}
+
+test "the log on Windows and the disk there agree on the paths" {
+    let w = World.on(Manners { cased: false, steady: false, windows: true }).with(["in/a.png", "b.PNG"])
+    let before = w.tree()
+    assert sorted(mut w)? == Report { moved: 2 }
+    assert w.paths() == ["in", "png", "png/a.png", "png/b.PNG"]
+    assert w.undo()? == Report { moved: 2 }
+    assert w.tree() == before
+}
+
+test "a name that is taken gets the next free number before its extension" {
+    let w = World.on(Manners {}).with([
+        "png/a.png", "png/a (1).png", "a.png", "in/a.png", "x/archive.tar.gz", "y/archive.tar.gz", "x/README", "y/README", "x/Mr. Smith", "y/Mr. Smith",
+    ])
+    let before = w.tree()
+    let report = sorted(mut w)?
+    assert report == Report { moved: 8, numbered: 5 }
+    let paths = w.paths()
+    for path in [
+        "png/a.png", "png/a (1).png", "png/a (2).png", "png/a (3).png", "gz/archive.tar.gz", "gz/archive.tar (1).gz", "other/README",
+        "other/README (1)", "other/Mr. Smith", "other/Mr. Smith (1)",
+    ] { std.test.assert_eq(path, paths.contains(path), true) }
+    assert w.undo()? == Report { moved: 8 }
+    assert w.tree() == before
+}
+
+test "files that have the names of folders make way for them" {
+    for cased in [true, false] {
+        let w = World.on(Manners { cased }).with(["png", "a.png", "other", "other (1)", "README", "jpg", "b.JPG"])
+        let before = w.tree()
+        assert sorted(mut w)? == Report { moved: 7 }
+        assert w.paths() == [
+            "jpg", "jpg/b.JPG", "other", "other/README", "other/jpg", "other/other", "other/other (1)", "other/png", "png", "png/a.png",
+        ]
+        assert w.last_run()?.get()?.files == 7
+        assert w.undo()? == Report { moved: 7 }
+        assert w.tree() == before
+    }
+}
+
+test "on a disk that ignores case, Other makes way for other, and PNG is used as png" {
+    let w = World.on(Manners { cased: false }).with(["Other", "README", "PNG/a.png", "b.png"])
+    let before = w.tree()
+    assert sorted(mut w)? == Report { moved: 3 }
+    assert w.paths() == ["PNG", "PNG/a.png", "PNG/b.png", "other", "other/Other", "other/README"]
+    assert w.undo()? == Report { moved: 3 }
+    assert w.tree() == before
+}
+
+test "nothing moves through a link, and nothing takes the place of a file that stays" {
+    let w = World.on(Manners {}).with(["a.png", "b.png", "c.jpg", "elsewhere/", "d.txt"])
+    w.link("png", "elsewhere")
+    let blocker = w.add(.Some(0), "jpg", .File)
+    w.things[blocker].hidden = true
+    let p = w.plan(false)?
+    assert w.sort(p)? == Report { moved: 1, failed: 3, why: .Some(.Taken) }
+    assert w.paths() == ["a.png", "b.png", "c.jpg", "elsewhere", "jpg", "png", "txt", "txt/d.txt"]
+}
+
+test "a file that goes away between the plan and the run fails, and the run goes on" {
+    let w = World.on(Manners {}).with(["a.png", "b.png", "c.png"])
+    let p = w.plan(false)?
+    w.delete("b.png")
+    assert w.sort(p)? == Report { moved: 2, failed: 1, why: .Some(.Gone) }
+}
+
+test "a file that became a link after the plan stays" {
+    let w = World.on(Manners {}).with(["a.png", "in/b.png", "elsewhere/b.png"])
+    let p = w.plan(true)?
+    let file = w.at("a.png")
+    w.things[file].kind = .Link
+    w.delete("in")
+    w.link("in", "elsewhere")
+    let report = w.sort(p)?
+    assert report == Report { moved: 1, failed: 2, why: .Some(.Gone) }
+    assert w.paths() == ["a.png", "elsewhere", "in", "png", "png/b.png"]
+}
+
+test "a run that moves nothing leaves the log of the run before" {
+    let w = World.on(Manners {}).with(["a.png"])
+    let _ = sorted(mut w)?
+    let log = w.log.clone()
+    assert sorted(mut w)? == Report {}
+    let p = Plan {
+        root: w.root(), moves: [Planned { from: "gone.png", folder: "png", name: "gone.png" }], groups: [Group { folder: "png", files: 1 }],
+        skipped: Skipped {},
+    }
+    assert w.sort(p)? == Report { failed: 1, why: .Some(.Gone) }
+    assert w.log == log
+}
+
+test "a plan whose paths lead out of the root moves nothing" {
+    let w = World.on(Manners {}).with(["a.png"])
+    let before = w.tree()
+    for m in [
+        Planned { from: "../a.png", folder: "png", name: "a.png" }, Planned { from: "a.png", folder: "..", name: "a.png" },
+        Planned { from: "a.png", folder: "png", name: "../a.png" }, Planned { from: "/a.png", folder: "png", name: "a.png" },
+        Planned { from: "a.png", folder: "", name: "a.png" },
+    ] {
+        let report = w.sort(Plan { root: w.root(), moves: [m.clone()], groups: [], skipped: Skipped {} })?
+        assert report.moved == 0 && report.failed == 1
+    }
+    assert w.tree() == before && w.log is .None
+}
+
+test "a log that cannot be written stops the run before the move" {
+    let w = World.on(Manners {}).with(["a.png", "b.png", "c.png"])
+    let before = w.tree()
+    let p = w.plan(false)?
+    w.room = 0
+    assert (try w.sort(p)) is .Err(LogFailed { why: .Other(28) })
+    assert w.tree() == before
+    w.room = 200
+    assert (try w.sort(p)) is .Err(LogFailed { why: .Other(28) })
+    assert w.paths() == ["c.png", "png", "png/a.png", "png/b.png"]
+    w.room = 0xFFFF_FFFF
+    let _ = w.undo()?
+    assert w.tree() == before
+}
+
+test "a run that is stopped can be undone, and so can an undo that is stopped" {
+    let w = World.on(Manners {}).with(["a.png", "b.png", "c.jpg", "d.jpg"])
+    let before = w.tree()
+    let p = w.plan(false)?
+    assert w.sort_until(p, { done => done < 3 })? == Report { moved: 3, stopped: true }
+    let heard: Vec<(u64, u64)> = []
+    let report = w.undo_until({ done, all =>
+        heard.push((done, all))
+        done < 2
+    })?
+    assert report == Report { moved: 2, stopped: true } && heard == [(1, 3), (2, 3)]
+    assert w.last_run()?.get()?.files == 1
+    assert w.undo()? == Report { moved: 1 }
+    assert w.tree() == before && w.log is .None
+}
+
+test "an undo goes on past what the user changed, and keeps what could not go back" {
+    let w = World.on(Manners {}).with(["a.png", "b.png", "in/c.png", "d.jpg", "e.txt"])
+    let _ = sorted(mut w)?
+    w.delete("png/a.png")
+    w.delete("in")
+    let _ = w.add(.Some(0), "b.png", .File)
+    let _ = w.add(.Some(w.at("jpg")), "new.jpg", .File)
+    assert w.undo()? == Report { moved: 4, numbered: 1, failed: 1, why: .Some(.Gone) }
+    assert w.paths() == ["b (1).png", "b.png", "d.jpg", "e.txt", "in", "in/c.png", "jpg", "jpg/new.jpg"]
+    assert w.last_run()?.get()?.files == 1
+    // The file comes back from the trash, so the next undo finds it.
+    let png = w.add(.Some(0), "png", .Folder)
+    let _ = w.add(.Some(png), "a.png", .File)
+    assert w.undo()? == Report { moved: 1 }
+    assert w.paths() == ["a.png", "b (1).png", "b.png", "d.jpg", "e.txt", "in", "in/c.png", "jpg", "jpg/new.jpg"]
+    assert w.log is .None
+}
+
+test "an undo moves nothing out of a folder that is a link now" {
+    let w = World.on(Manners {}).with(["a.png", "elsewhere/a.png"])
+    let p = w.plan(false)?
+    let _ = w.sort(p)?
+    w.delete("png")
+    w.link("png", "elsewhere")
+    assert w.undo()? == Report { failed: 1, why: .Some(.Gone) }
+    assert w.paths() == ["elsewhere", "elsewhere/a.png", "png"]
+}
+
+test "an undo without its drive changes nothing and says why" {
+    let w = World.on(Manners {}).with(["a.png", "b.png"])
+    let before = w.tree()
+    let p = w.plan(false)?
+    // The program dies in the middle of the last move, or after it.
+    for stop in [7u64, 8] {
+        w.stop = .Some(w.changes + stop)
+        let _ = try w.sort(p)
+        w.restart()
+        let log = w.log.clone()
+        w.away = true
+        assert w.undo()? == Report { failed: 2, why: .Some(.Gone) } && w.log == log
+        w.away = false
+        assert w.undo()?.failed == 0 && w.tree() == before
+    }
+}
+
+test "names with line breaks, quotes and any other character survive the log" {
+    let w = World.on(Manners {})
+    let names = ["a\nb.png", "a\r\n.png", "\"}\n{\"failed\".png", "a\u{2028}b.png", "a\u{85}.png", "\u{1f426}.png", "ä\\u000a.png", "a\u{0}".replace("\u{0}", "\u{1}")]
+    for name in names { let _ = w.add(.Some(0), name, .File) }
+    let before = w.tree()
+    let p = w.plan(false)?
+    assert w.sort(p)? == Report { moved: 8 }
+    assert !w.unsafe_line
+    assert w.undo()? == Report { moved: 8 }
+    assert w.tree() == before
+}
+
+test "many files of one name cost no more than files of many names" {
+    let w = World.on(Manners {})
+    for i in 0..3000 {
+        let folder = w.add(.Some(0), "f$i", .Folder)
+        let _ = w.add(.Some(folder), "a.png", .File)
+    }
+    let before = w.tree()
+    let p = w.plan(true)?
+    w.calls = 0
+    assert w.sort(p)? == Report { moved: 3000, numbered: 2999 }
+    // Each folder is listed once, and each file is looked at, looked for under its new name, and moved.
+    assert w.calls < 5 * 3000
+    w.calls = 0
+    assert w.undo()? == Report { moved: 3000 }
+    assert w.calls < 5 * 3000
+    assert w.tree() == before
+}

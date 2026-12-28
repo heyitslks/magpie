@@ -1,0 +1,62 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+/// A run or an undo on its way.
+priv struct Work {
+    tree: Tree
+    /// The line that starts this part of the log. It is written together with the first operation,
+    /// so whoever finds nothing to do leaves the log as it was.
+    start: Option<Line>
+    /// Whether the log ends in the middle of a line.
+    cut: bool = false
+    /// How many operations took place.
+    steps: u64 = 0
+    /// The first number to try for a name that was taken before.
+    next: Map<str, u64> = Map.new()
+}
+
+/// Where a file went, and the number that its name got there.
+priv struct Landing { path: str, number: u64 }
+
+/// Writes `line` to the log.
+priv fn note(mut w: Work, line: Line) needs { Log } fails { LogFailed } {
+    if w.start.take() is .Some(first) {
+        if first is .Run { .. } { Log.start()? }
+        if w.cut { Log.add("")? }
+        Log.add(text_of(first))?
+    }
+    Log.add(text_of(line))?
+}
+
+/// Moves the file `from` into the folder `dir` as `name`, or as the first numbered name from
+/// `first` on that is free. `line` says what to log for a move to a path.
+priv fn place(mut w: Work, from: str, dir: str, name: str, first: u64, line: str -> Line) -> Result<Landing, Refused> needs { Files, Log } fails { LogFailed } {
+    let wish = under(dir, name)
+    let root = w.tree.root.clone()
+    loop (n: u64 = std.num.max(first, w.next.get_cloned(wish) ?? 0)) {
+        let to = under(dir, numbered(name, n))
+        // An undo can find a file under the very name that is next.
+        let there = to == from
+        if !there && (try Files.identity(full(root, to))) is .Ok(_) { continue(n + 1) }
+        note(mut w, line(to))?
+        if !there && (try Files.move_new(full(root, from), full(root, to))) is .Err(why) {
+            note(mut w, .Failed)?
+            if why is .Taken { continue(n + 1) }
+            w.next.insert(wish, n)
+            break .Err(why)
+        }
+        w.steps += 1
+        w.next.insert(wish, n + 1)
+        w.tree.kinds.remove(from)
+        w.tree.kinds.insert(to.clone(), .File)
+        break .Ok(Landing { path: to, number: n })
+    }
+}
+
+/// Counts a file that stays where it is.
+priv fn miss(mut report: Report, why: Refused) {
+    report.failed += 1
+    if report.why is .None { report.why = .Some(why) }
+}

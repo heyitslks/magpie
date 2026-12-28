@@ -52,8 +52,12 @@ struct World {
     names: Map<str, u64> = Map.new()
     next: u64 = 1
     log: Option<str> = .None
-    /// The log cannot be written.
-    full: bool = false
+    /// The drive is not there.
+    away: bool = false
+    /// The log cannot be written once it has this many bytes.
+    room: u64 = 0xFFFF_FFFF
+    /// The log got a line that a reader could take for two, or cut in the middle of a character.
+    unsafe_line: bool = false
     /// How many calls the disk heard, and how many changes the disk and the log made.
     calls: u64 = 0
     changes: u64 = 0
@@ -93,6 +97,7 @@ fn World.add(mut w: World, up: Option<u64>, name: str, kind: Kind) -> u64 {
 /// system does.
 fn World.find(w: World, path: str) -> Option<u64> {
     let root = w.root()
+    if w.away { return .None }
     if path == root { return .Some(0) }
     if !path.starts_with(root) { return .None }
     let rest = path[root.len()..].clone()
@@ -130,6 +135,14 @@ fn World.with(move w: World, paths: [str]) -> World {
 
 fn World.at(w: World, path: str) -> u64 { w.find("${w.root()}/$path") ?? 0 }
 
+/// What the user does behind the back of magpie.
+fn World.delete(mut w: World, path: str) { w.leave(w.at(path)) }
+
+fn World.link(mut w: World, name: str, to: str) {
+    let link = w.add(.Some(0), name, .Link)
+    w.things[link].target = .Some(w.at(to))
+}
+
 /// Everything below the root, sorted: its path, what it really is, and its kind.
 fn World.tree(w: World) -> Vec<str> {
     let out: Vec<str> = []
@@ -142,6 +155,7 @@ fn World.tree(w: World) -> Vec<str> {
             path = "${w.things[up].name}/$path"
             up = next
         }
+        if up != 0 { continue }
         out.push("$path #${thing.token} ${thing.kind}")
     }
     out.sort()
@@ -257,8 +271,9 @@ priv fn World.remove_folder(mut w: World, path: str) fails { Refused } {
 }
 
 priv fn World.write(mut w: World, line: str) fails { LogFailed } {
-    if w.full { fail LogFailed { why: .Other(28) } }
     let had = (w.log ?? "").clone()
+    if had.len() >= w.room { fail LogFailed { why: .Other(28) } }
+    for c in line.chars() { if c < ' ' || c > '~' { w.unsafe_line = true } }
     if w.dies() {
         match w.cut {
             .Clean => (),
@@ -271,7 +286,7 @@ priv fn World.write(mut w: World, line: str) fails { LogFailed } {
 }
 
 priv fn World.replace_log(mut w: World, log: Option<str>) fails { LogFailed } {
-    if w.full { fail LogFailed { why: .Other(28) } }
+    if w.room == 0 { fail LogFailed { why: .Other(28) } }
     if !w.turns() { fail LogFailed { why: .Denied } }
     w.log = log.clone()
 }
@@ -307,6 +322,31 @@ fn World.plan_until(mut w: World, subfolders: bool, go: |u64| -> bool) -> Plan f
     let root = w.root()
     let shared = w.lend()
     let result = try { provide { Files.Memory(shared) } { plan(root, subfolders, go)? } }
+    w.take_back(move shared)
+    result?
+}
+
+fn World.sort(mut w: World, p: Plan) -> Report fails { LogFailed } { w.sort_until(p, { _ => true })? }
+
+fn World.sort_until(mut w: World, p: Plan, go: |u64| -> bool) -> Report fails { LogFailed } {
+    let shared = w.lend()
+    let result = try { provide { Files.Memory(shared), Log.Memory(shared) } { sort(p, 1_700_000_000, go)? } }
+    w.take_back(move shared)
+    result?
+}
+
+fn World.undo(mut w: World) -> Report fails { LogFailed } { w.undo_until({ _, _ => true })? }
+
+fn World.undo_until(mut w: World, go: |u64, u64| -> bool) -> Report fails { LogFailed } {
+    let shared = w.lend()
+    let result = try { provide { Files.Memory(shared), Log.Memory(shared) } { undo(go)? } }
+    w.take_back(move shared)
+    result?
+}
+
+fn World.last_run(mut w: World) -> Option<LastRun> fails { LogFailed } {
+    let shared = w.lend()
+    let result = try { provide { Log.Memory(shared) } { last_run()? } }
     w.take_back(move shared)
     result?
 }

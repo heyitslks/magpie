@@ -1,0 +1,115 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+/// The run that `undo` would undo, if any. Only the disk knows whether the last operation before a
+/// crash took place. It counts as done here, so `files` can be one off, or 0 where nothing but a
+/// folder is left. Fails with `DAMAGED` if the log holds anything that magpie did not write.
+pub fn last_run() -> Option<LastRun> needs { Log } fails { LogFailed } {
+    let .Some(past) = read_log(Log.read()? ?? "")? else { return .None }
+    let open = past.open.take()
+    if open is .Some(last) { settle(mut past, last) }
+    if open is .None && !past.steps.any({ step => step.left }) { return .None }
+    .Some(LastRun { root: past.root.clone(), files: files_left(past), at: past.at })
+}
+
+/// Puts back what the last run moved, the last move first. `go` hears how many files are done and
+/// how many there are, and ends the run by answering false. What could not go back stays in the log.
+///
+/// A file goes back under its old name, or gets a number if that name is taken by now. It goes by
+/// the names alone, so a file that was saved again since the run goes back too. Folders on the way
+/// to the old place that are gone are made again. A folder that magpie made goes away if it is
+/// empty. Fails with `DAMAGED`, and changes nothing, if the log holds anything that magpie did not
+/// write.
+pub fn undo(go: |u64, u64| -> bool) -> Report needs { Files, Log } fails { LogFailed } {
+    let report = Report {}
+    let text = Log.read()? ?? ""
+    let .Some(past) = read_log(text)? else { return report }
+    let happened = false
+    if past.open.take() is .Some(last) {
+        match (try took_place(past, last)) {
+            .Ok(did) => happened = did,
+            // The disk is out of reach, so nothing can be said or done.
+            .Err(why) => {
+                report.failed = files_left(past) + (if last is .Move { .. } { 1 } else { 0 })
+                report.why = .Some(why)
+                return report
+            },
+        }
+        if happened { settle(mut past, last) }
+    }
+    let w = Work { tree: Tree { root: past.root.clone() }, start: .Some(.Undo(happened)), cut: !text.ends_with("\n") }
+    let total = files_left(past)
+    // The first moves of files that did not come back from their second one, and why.
+    let stuck: Map<u64, Refused> = Map.new()
+    for n in 0..past.steps.len() {
+        let i = past.steps.len() - 1 - n
+        let step = past.steps[i].clone()
+        if !step.left { continue }
+        let .Some(home) = step.from else {
+            drop_folder(mut w.tree, step.to)
+            continue
+        }
+        let result: Result<Landing, Refused> = match stuck.get_cloned(i) {
+            .Some(why) => .Err(why),
+            .None => put_back(mut w, i, step.to, home)?,
+        }
+        if result is .Ok(at) { settle(mut past, back(i, at.path, Identity { volume: 0, low: 0 })) }
+        if step.before is .Some(before) {
+            if result is .Err(why) { stuck.insert(before, why) }
+            continue
+        }
+        match result {
+            .Ok(at) => {
+                report.moved += 1
+                if at.number > 0 { report.numbered += 1 }
+            },
+            .Err(why) => miss(mut report, why),
+        }
+        let done = report.moved + report.failed
+        if !go(done, total) {
+            report.stopped = true
+            // After the last file, only folders are left.
+            if done < total { return report }
+        }
+    }
+    if files_left(past) == 0 { Log.clear()? }
+    report
+}
+
+/// Whether the last operation of a log took place before the program died. The names decide. Where
+/// both of them are there, the file did not move, unless the identities say so: a move can leave
+/// an empty file under the new name when it is cut off, and that is not the file.
+priv fn took_place(past: Past, last: Line) -> bool needs { Files } fails { Refused } {
+    let _ = Files.identity(past.root)?
+    let (from, to, low, high) = match last {
+        .Move { from, to, low, high } => (full(past.root, from), full(past.root, to), low, high),
+        .Back { step, to, low, high } => (full(past.root, past.steps[step].to), full(past.root, to), low, high),
+        // `undo` looks for the folder anyway.
+        _ => return true,
+    }
+    let old = match (try Files.identity(from)) {
+        .Ok(id) => id,
+        .Err(why) => if why is .Gone { return true } else { fail why },
+    }
+    let new = match (try Files.identity(to)) {
+        .Ok(id) => id,
+        .Err(why) => if why is .Gone { return false } else { fail why },
+    }
+    new.low == low && new.high == high && !(old.low == low && old.high == high)
+}
+
+/// Moves the file `now`, which step `i` moved, back to `home`.
+priv fn put_back(mut w: Work, i: u64, now: str, home: str) -> Result<Landing, Refused> needs { Files, Log } fails { LogFailed } {
+    let (dir, name) = parted(home)
+    let found = try {
+        let id = file_at(mut w.tree, now)?
+        restore(mut w.tree, dir)?
+        id
+    }
+    match found {
+        .Ok(id) => place(mut w, now, dir, name, 0, { to => back(i, to, id) })?,
+        .Err(why) => .Err(why),
+    }
+}

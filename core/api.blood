@@ -48,28 +48,5 @@ pub struct Report {
 @derive(Eq, Show)
 pub struct LastRun { pub root: str, pub files: u64, pub at: i64 }
 
-/// Moves what `p` says and logs every move first. `at` is the time of the run in seconds since 1970.
-/// `go` hears how many files are done, and ends the run by answering false.
-pub fn sort(p: Plan, at: i64, go: |u64| -> bool) -> Report needs { Files, Log } fails { LogFailed } {
-    let _ = at
-    Log.start()?
-    let _ = go(p.moves.len())
-    Report {}
-}
-
-/// The run that `undo` would undo, if any.
-pub fn last_run() -> Option<LastRun> needs { Log } fails { LogFailed } {
-    let _ = Log.read()?
-    .None
-}
-
-/// Puts back what the last run moved, the last move first. `go` hears how many files are done and
-/// how many there are, and ends the run by answering false. What could not go back stays in the log.
-pub fn undo(go: |u64, u64| -> bool) -> Report needs { Files, Log } fails { LogFailed } {
-    let _ = go(0, 0)
-    Log.clear()?
-    Report {}
-}
-
 @derive(Copy, Eq, Show)
 pub enum System { Mac, Windows, Linux }
