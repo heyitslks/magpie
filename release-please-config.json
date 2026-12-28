@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.12.0/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "extra-files": [
+        { "type": "generic", "path": "app/version.blood" },
+        { "type": "generic", "path": "app/package.blood" }
+      ],
+      "package-name": "magpie",
+      "initial-version": "0.1.0",
+      "include-component-in-tag": false,
+      "include-v-in-tag": true,
+      "bump-minor-pre-major": true,
+      "draft": true,
+      "force-tag-creation": true,
+      "changelog-path": "CHANGELOG.md"
+    }
+  },
+  "signoff": "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+}

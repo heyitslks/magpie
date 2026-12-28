@@ -61,7 +61,9 @@ runs:
         sudo apt-get update -qq
         sudo apt-get install -qq -y --no-install-recommends clang-19 lld-19 libclang-rt-19-dev
         # Without UI_LINUX_HAS_WGPU, Blood builds a window that draws nothing.
-        printf '#!/bin/sh\nexec clang-19 -DUI_LINUX_HAS_WGPU=1 "$@"\n' >"$RUNNER_TEMP/clang"
+        # The other option matters only to the sanitizers in ci.yml: Blood
+        # refuses the ignore list that clang reads for them.
+        printf '#!/bin/sh\nexec clang-19 -DUI_LINUX_HAS_WGPU=1 -fno-sanitize-ignorelist "$@"\n' >"$RUNNER_TEMP/clang"
         sudo install -m 755 "$RUNNER_TEMP/clang" /usr/local/bin/blood-clang
         echo "BLOOD_CC=/usr/local/bin/blood-clang" >>"$GITHUB_ENV"
 
