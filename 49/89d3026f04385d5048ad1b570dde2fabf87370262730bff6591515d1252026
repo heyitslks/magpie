@@ -1,0 +1,25 @@
+.github/workflows/probe.yml
+  s_e3f46b175a1b11::t_7cc526eb543eb9 18,24-29,32
+app/dialog_win.c
+  s_e3f46b175a1b11::t_853cacff0e439b 1-28
+app/main.blood
+  s_e3f46b175a1b11::t_a5abf3d44e365e 3-13,18,46
+app/package.blood
+  s_e3f46b175a1b11::t_57b5cf44ee22f9 10-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4989d3026f04385d5048ad1b570dde2fabf87370262730bff6591515d1252026",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
