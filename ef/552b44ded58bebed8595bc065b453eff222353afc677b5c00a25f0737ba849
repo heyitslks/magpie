@@ -1,0 +1,51 @@
+app/desktop.blood
+  s_e3f46b175a1b11::t_099ff0df7bd23d 1-28
+app/disk.blood
+  s_e3f46b175a1b11::t_d7a9e7bf622bef 1-139
+app/disk_tests.blood
+  s_e3f46b175a1b11::t_dc344edb2e35f4 1-301
+app/disk_windows.blood
+  s_e3f46b175a1b11::t_cd5c6fbd101ca4 1-125
+app/main.blood
+  s_e3f46b175a1b11::t_a806e1743ec311 1-3
+app/package.blood
+  s_e3f46b175a1b11::t_88b60785471623 1-20
+core/api.blood
+  s_e3f46b175a1b11::t_1addd8f5a49ee8 1-87
+core/files.blood
+  s_e3f46b175a1b11::t_6376fd7a376490 1-76
+core/package.blood
+  s_e3f46b175a1b11::t_21bd454221d004 1-9
+package.lock
+  s_e3f46b175a1b11::t_92f2a9f1934836 1-111
+workspace.blood
+  s_e3f46b175a1b11::t_7ae71c630ef09a 1-6
+.github/actions/blood/action.yml
+  s_2a62c3a48b64d2::t_2e9d842f7a5434 1-75
+.github/workflows/platform.yml
+  s_2a62c3a48b64d2::t_db0532aa61b450 1-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ef552b44ded58bebed8595bc065b453eff222353afc677b5c00a25f0737ba849",
+  "prompts": {},
+  "sessions": {
+    "s_2a62c3a48b64d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a150912958ba08e68",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    },
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
