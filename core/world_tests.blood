@@ -64,6 +64,7 @@ struct World {
     /// The world stops before the change with this number, and nothing changes after that.
     stop: Option<u64> = .None
     cut: Cut = .Clean
+    dead: bool = false
     /// Before the change with this number, somebody else puts a file under the name it is about.
     thief: Option<u64> = .None
 }
@@ -76,9 +77,10 @@ fn World.on(manners: Manners) -> World {
     w
 }
 
-fn World.key(w: World, folder: u64, name: str) -> str {
-    if w.manners.cased { "$folder/$name" } else { "$folder/${std.text.lower(name)}" }
-}
+/// `name` as the disk compares it with others.
+fn World.spelled(w: World, name: str) -> str { if w.manners.cased { name.clone() } else { std.text.lower(name) } }
+
+fn World.key(w: World, folder: u64, name: str) -> str { "$folder/${w.spelled(name)}" }
 
 /// Puts something new into the folder with index `up`, and says its index.
 fn World.add(mut w: World, up: Option<u64>, name: str, kind: Kind) -> u64 {
@@ -143,31 +145,61 @@ fn World.link(mut w: World, name: str, to: str) {
     w.things[link].target = .Some(w.at(to))
 }
 
-/// Everything below the root, sorted: its path, what it really is, and its kind.
-fn World.tree(w: World) -> Vec<str> {
-    let out: Vec<str> = []
+/// What stands below the root, and what it really is.
+@derive(Eq, Show)
+struct Spot { path: str, token: u64, kind: Kind }
+
+/// Everything below the root, in the order of the paths.
+fn World.tree(w: World) -> Vec<Spot> {
+    let out: Vec<Spot> = []
     for i in 1..w.things.len() {
         let thing = w.things[i]
-        let .Some(first) = thing.up else { continue }
         let path = thing.name.clone()
-        let up = first
-        while w.things[up].up is .Some(next) {
-            path = "${w.things[up].name}/$path"
-            up = next
+        let up = thing.up
+        while up is .Some(folder) && folder != 0 {
+            path = "${w.things[folder].name}/$path"
+            up = w.things[folder].up
         }
-        if up != 0 { continue }
-        out.push("$path #${thing.token} ${thing.kind}")
+        if up is .Some(_) { out.push(Spot { path, token: thing.token, kind: thing.kind }) }
     }
-    out.sort()
+    out.sort_by { a, b => a.path.cmp(b.path) }
     out
 }
 
-/// The paths of everything below the root, sorted.
-fn World.paths(w: World) -> Vec<str> { [line[..std.text.rfind(line, " #") ?? 0].clone() for line in w.tree()] }
+fn World.paths(w: World) -> Vec<str> { [spot.path.clone() for spot in w.tree()] }
+
+/// Whether everything is where it was `before`. A move that was cut off can leave an empty file,
+/// which is nobody's and which magpie has no way to remove. It keeps its folder there, and a file
+/// whose name it or that folder has got a number.
+fn World.is_back(w: World, before: Vec<Spot>) -> bool {
+    let now = w.tree()
+    let husks = [spot.path.clone() for spot in now if spot.token == 0]
+    if husks.len() == 0 { return now == before }
+    let where_now: Map<u64, str> = Map.new()
+    for spot in now { where_now.insert(spot.token, spot.path.clone()) }
+    for old in before {
+        let .Some(path) = where_now.remove(old.token) else { return false }
+        if path == old.path { continue }
+        let (dir, name) = parted(old.path)
+        let numbers = [n for n in 1..9 if path == under(dir, numbered(name, n))]
+        if numbers.len() == 0 || !husks.any({ husk => w.spelled("$husk/").starts_with(w.spelled("${old.path}/")) }) { return false }
+    }
+    let _ = where_now.remove(0)
+    // Whatever else is there now has to be a folder with such a file in it.
+    now.all({ spot => !where_now.contains(spot.token) || husks.any({ husk => husk.starts_with("${spot.path}/") }) })
+}
+
+/// The world will stop before the change with this number, counted from now.
+fn World.stop_after(mut w: World, stop: (u64, Cut)) {
+    w.changes = 0
+    w.stop = .Some(stop.0)
+    w.cut = stop.1
+}
 
 /// The world goes on after it stopped: the program is gone, and the drive was mounted again.
 fn World.restart(mut w: World) {
     w.stop = .None
+    w.dead = false
     w.thief = .None
     w.cut = .Clean
     w.changes = 0
@@ -182,12 +214,13 @@ fn World.restart(mut w: World) {
 
 /// Whether the next change can happen.
 priv fn World.turns(mut w: World) -> bool {
-    if w.stop is .Some(last) && w.changes >= last { return false }
-    w.changes += 1
-    true
+    w.dead = w.dead || w.stop == .Some(w.changes)
+    if !w.dead { w.changes += 1 }
+    !w.dead
 }
 
-priv fn World.dies(w: World) -> bool { w.stop == .Some(w.changes) }
+/// Whether the world stops in the middle of the next change.
+priv fn World.dies(w: World) -> bool { !w.dead && w.stop == .Some(w.changes) }
 
 priv fn World.list(mut w: World, folder: str) -> Listing fails { Refused } {
     w.calls += 1

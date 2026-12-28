@@ -32,13 +32,17 @@ priv struct Tree {
     identified: Set<str> = Set.new()
 }
 
+/// Lists the folder `dir`, unless that is done already.
+priv fn look_into(mut t: Tree, dir: str) needs { Files } fails { Refused } {
+    if t.listed.contains(dir) { return }
+    for entry in Files.list(full(t.root, dir))?.entries { t.kinds.insert(under(dir, entry.name), entry.kind) }
+    let _ = t.listed.insert(dir.clone())
+}
+
 /// What has the name `path`, or `None` if nothing has.
 priv fn kind_at(mut t: Tree, path: str) -> Option<Kind> needs { Files } fails { Refused } {
     let (dir, _) = parted(path)
-    if !t.listed.contains(dir) {
-        for entry in Files.list(full(t.root, dir))?.entries { t.kinds.insert(under(dir, entry.name), entry.kind) }
-        t.listed.insert(dir.clone())
-    }
+    look_into(mut t, dir)?
     if t.kinds.get_cloned(path) is .Some(kind) { return .Some(kind) }
     let id = match (try Files.identity(full(t.root, path))) {
         .Ok(id) => id,

@@ -1,0 +1,100 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+/// The world stops before every single change that a run or an undo makes, and an undo that starts
+/// afresh puts everything back.
+namespace core
+
+priv const EVERY: [Manners; 5] = [
+    Manners {}, Manners { cased: false }, Manners { steady: false }, Manners { cased: false, steady: false },
+    Manners { cased: false, steady: false, windows: true },
+]
+
+/// A tree in which a run has to do everything that it can do: make folders and use one, number
+/// names, and move files out of the way of folders.
+priv fn hard(manners: Manners) -> World {
+    World.on(manners).with(["a.png", "in/a.png", "png", "other", "README", "jpg/a.jpg", "b.JPG", "in/deep/a.png", "empty/"])
+}
+
+/// Every way to stop the world: before which change, and what the change leaves.
+priv fn stops(changes: u64) -> Vec<(u64, Cut)> {
+    let out: Vec<(u64, Cut)> = []
+    for n in 0..changes { for cut in [Cut.Clean, .Half, .Unended] { out.push((n, cut)) } }
+    out
+}
+
+/// Undoes what is left of a run after a crash. It says what went wrong, if anything did.
+priv fn finish(mut w: World, before: Vec<Spot>) -> Option<str> {
+    w.restart()
+    let known = match (try w.last_run()) { .Ok(run) => run is .Some(_), .Err(why) => return .Some("last_run: $why") }
+    let report = match (try w.undo()) { .Ok(report) => report, .Err(why) => return .Some("undo: $why") }
+    if !w.is_back(before) { return .Some("a different tree: ${w.paths()}") }
+    if report.failed != 0 { return .Some("$report") }
+    // Whoever is told that there is nothing to undo must not have files that moved.
+    if !known && report.moved != 0 { return .Some("last_run did not see the run") }
+    if (try w.last_run()) is .Ok(.None) { .None } else { .Some("the run is still there") }
+}
+
+test "a run that dies at any point can be undone" {
+    for manners in EVERY {
+        let start = hard(manners)
+        let before = start.tree()
+        let p = start.plan(true)?
+        let whole = start.clone()
+        let _ = whole.sort(p)?
+        assert whole.changes >= 20
+        for stop in stops(whole.changes) {
+            let w = start.clone()
+            w.stop_after(stop)
+            let _ = try w.sort(p)
+            std.test.assert_eq("$manners $stop", finish(mut w, before), .None)
+        }
+    }
+}
+
+test "an undo that dies at any point can be run again" {
+    for manners in EVERY {
+        let start = hard(manners)
+        let before = start.tree()
+        let p = start.plan(true)?
+        let _ = start.sort(p)?
+        let whole = start.clone()
+        whole.changes = 0
+        let _ = whole.undo()?
+        assert whole.changes >= 20
+        for stop in stops(whole.changes) {
+            let w = start.clone()
+            w.stop_after(stop)
+            let _ = try w.undo()
+            std.test.assert_eq("$manners $stop", finish(mut w, before), .None)
+        }
+    }
+}
+
+/// A run that dies at any point, then an undo that dies at any point, then another undo.
+priv fn assert_twice(manners: Manners) needs { std.test.Asserts } fails { Refused } {
+    let start = hard(manners)
+    let before = start.tree()
+    let p = start.plan(true)?
+    let whole = start.clone()
+    let _ = try whole.sort(p)
+    for first in stops(whole.changes) {
+        let cut = start.clone()
+        cut.stop_after(first)
+        let _ = try cut.sort(p)
+        cut.restart()
+        let undone = cut.clone()
+        let _ = try undone.undo()
+        for second in stops(undone.changes) {
+            let w = cut.clone()
+            w.stop_after(second)
+            let _ = try w.undo()
+            std.test.assert_eq("$manners $first $second", finish(mut w, before), .None)
+        }
+    }
+}
+
+test "a crash in a run and then in its undo, where names respect case" { assert_twice(Manners {})? }
+test "a crash in a run and then in its undo, where names ignore case" { assert_twice(Manners { cased: false })? }
+test "a crash in a run and then in its undo, where identities change" { assert_twice(Manners { steady: false })? }
+test "a crash in a run and then in its undo, on a USB stick" { assert_twice(Manners { cased: false, steady: false })? }

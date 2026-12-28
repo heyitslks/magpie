@@ -69,20 +69,29 @@ priv fn move_to(mut w: Work, from: str, id: Identity, dir: str, name: str, first
     place(mut w, from, dir, name, first, { to => .Move { from: Below(from.clone()), to: Below(to.clone()), low: id.low, high: id.high } })?
 }
 
-/// Makes sure that the folder `name` is there, or says why not.
+/// Makes sure that the folder `name` is there, or says why not. A folder that magpie may not look
+/// into will not do, because an undo could not see the files there.
 priv fn open_folder(mut w: Work, name: str) -> Option<Refused> needs { Files, Log } fails { LogFailed } {
-    match (try kind_at(mut w.tree, name)) {
-        .Ok(.Some(kind)) => return if kind is .Folder { .None } else { .Some(.Taken) },
-        .Ok(.None) => (),
+    match (try has_folder(mut w.tree, name)) {
+        .Ok(there) => if there { return .None },
         .Err(why) => return .Some(why),
     }
     note(mut w, .Make { folder: Name(name.clone()) })?
     if (try Files.make_folder(full(w.tree.root, name))) is .Err(why) {
         note(mut w, .Failed)?
         // Somebody else may have made it a moment ago.
-        return if why is .Taken && (try kind_at(mut w.tree, name)) is .Ok(.Some(.Folder)) { .None } else { .Some(why) }
+        return if why is .Taken && (try has_folder(mut w.tree, name)) is .Ok(true) { .None } else { .Some(why) }
     }
     w.steps += 1
     w.tree.kinds.insert(name.clone(), .Folder)
     .None
+}
+
+/// Whether the folder `name` is there and can be used. It fails if it cannot, or if something else
+/// has the name.
+priv fn has_folder(mut t: Tree, name: str) -> bool needs { Files } fails { Refused } {
+    let .Some(kind) = kind_at(mut t, name)? else { return false }
+    if !(kind is .Folder) { fail .Taken }
+    look_into(mut t, name)?
+    true
 }
