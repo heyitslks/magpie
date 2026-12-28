@@ -1,0 +1,122 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+@derive(Copy, Eq)
+pub enum Emphasis {
+    /// 32 high, for the folder block.
+    Small
+    Quiet
+    Strong
+    Wing
+}
+
+priv fn Emphasis.side(e: Emphasis) -> f32 {
+    match e {
+        .Small => 12.0
+        .Quiet => 14.0
+        .Strong | .Wing => 18.0
+    }
+}
+
+priv fn Emphasis.font(e: Emphasis) -> ui.Font {
+    match e {
+        .Small => font(13.0, 18.0, ui.FACE_MEDIUM, .Center)
+        .Quiet => font(14.0, 20.0, ui.FACE_MEDIUM, .Center)
+        .Strong | .Wing => font(14.0, 20.0, ui.FACE_SEMIBOLD, .Center)
+    }
+}
+
+/// How wide `button` will be.
+pub fn button_width(mut v: ui.View<Msg>, label: str, emphasis: Emphasis) -> f32 {
+    v.measure_text(label, emphasis.font()) + 2.0 * emphasis.side()
+}
+
+/// A button for `what`. It is switched off while the state does not allow that.
+pub fn button(mut v: ui.View<Msg>, paint: Paint, s: State, key: str, label: str, emphasis: Emphasis, what: Action) {
+    let on = s.allows(what)
+    let p = if on { paint.clone() } else { paint.off() }
+    let small = emphasis is .Small
+    let wing = emphasis is .Wing
+    let height: f32 = if small { 32.0 } else { 40.0 }
+    let ground = if wing { p.wing } else { p.tray }
+    let (shade, step): (ui.Color, f32) = if wing { (ui.Color.from_rgb(0x000000, 1.0), 0.08) } else { (p.ink, 0.04) }
+    let f = emphasis.font()
+    let st = v.style(ui.Style {
+        font: f
+        color: .Some(if wing { p.on_wing } else { p.ink })
+        bg: .Some(ground)
+        hover_bg: if on { .Some(ui.Color.over_srgb(ground, shade, step)) } else { .None }
+        pressed_bg: if on { .Some(ui.Color.over_srgb(ground, shade, 2.0 * step)) } else { .None }
+        radius: if small { 8.0 } else { 10.0 }
+        pad: ui.Insets.xy(emphasis.side(), (height - f.line_height) / 2.0)
+        focus_for: v.scope_id().child(key)
+    })
+    v.button_box(key, label, .Hug, .Fixed { pt: height }, st, .Do { what })
+    if !on { v.describe(ui.DISABLED, "") }
+}
+
+/// A checkbox for `what`, like `button`. Its row is taller than its text, so that it is easy to hit.
+pub fn checkbox(mut v: ui.View<Msg>, paint: Paint, s: State, key: str, label: str, checked: bool, what: Action) {
+    let on = s.allows(what)
+    let p = if on { paint.clone() } else { paint.off() }
+    let size: f32 = 16.0
+    let gap: f32 = 8.0
+    v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: 28.0 } }) { mut v =>
+        let action = v.scope_id().child("action")
+        let hovered = on && v.is_hovered(action)
+        let st = v.style(ui.Style {
+            font: font(13.0, 18.0, ui.FACE_REGULAR)
+            color: .Some(p.ink)
+            bg: .Some(ui.Color.clear())
+            pad: ui.Insets { left: size + gap, top: 5.0, right: 0.0, bottom: 5.0 }
+        })
+        v.button_box("action", label, .Hug, .Fill, st, .Do { what })
+        v.describe_switch(checked)
+        if !on { v.describe(ui.DISABLED, "") }
+        v.row("mark", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
+            v.decorative()
+            let square = v.style(ui.Style {
+                radius: 4.0
+                border_w: if checked { 0.0 } else { 1.5 }
+                border: if checked { .None } else { .Some(if hovered { p.ink } else { p.label }) }
+                bg: .Some(if !checked { p.ground } else if hovered { ui.Color.over_srgb(p.ink, p.ground, 0.16) } else { p.ink })
+                focus_for: action
+            })
+            v.stack("box", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size }, style: square }) { mut v =>
+                if checked {
+                    v.canvas_static("check", ui.Size { w: size, h: size }) { mut c =>
+                        let pen = ui.canvas.StrokeStyle { width: 1.75, ink: p.ground, caps: ui.CAP_ROUND }
+                        let foot = ui.canvas.Pt { x: 6.75, y: 11.0 }
+                        c.line(ui.canvas.Pt { x: 4.0, y: 8.25 }, foot, pen)
+                        c.line(foot, ui.canvas.Pt { x: 12.0, y: 5.0 }, pen)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How far a run is, from 0 to 1. The words above it say the same, so a screen reader skips it.
+pub fn progress(mut v: ui.View<Msg>, p: Paint, key: str, part: f32) {
+    let done = ui.clamp01(part)
+    let track = v.style(ui.Style { radius: 3.0, bg: .Some(p.hairline), clip_children: true })
+    let fill = v.style(ui.Style { radius: 3.0, bg: .Some(p.wing) })
+    share(mut v, key, ui.Box { h: .Fixed { pt: 6.0 }, style: track }, done, 0.0, fill)
+}
+
+/// A bar that takes `part` of the width of `b`, at least `least` points.
+pub fn share(mut v: ui.View<Msg>, key: str, b: ui.Box, part: f32, least: f32, fill: ui.StyleId) {
+    let tracks: Vec<ui.GridTrack> = if part <= 0.0 {
+        [.Fixed { pt: 0.0 }, .Fr { n: 1.0 }]
+    } else if part >= 1.0 {
+        [.Fr { n: 1.0 }]
+    } else {
+        [.Fr { n: part }, .Fr { n: 1.0 - part }]
+    }
+    v.grid(key, b, tracks) { mut v =>
+        v.decorative()
+        v.rect("fill", ui.Box { w: .Fill, h: .Fill, min_w: least, style: fill })
+    }
+}
