@@ -1,0 +1,21 @@
+app/controls.blood
+  s_e3f46b175a1b11::t_35f0233b9becd8 1-122
+app/theme.blood
+  s_e3f46b175a1b11::t_06ceff247655bb 1-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9c62ef406ab0bed213c9f55246ad08b704341c8caa42fbdf293fa5932d2eb1e1",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
