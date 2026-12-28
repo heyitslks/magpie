@@ -1,0 +1,122 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+/// The one ticket that the window still wants, and the last number of the job that has it. The
+/// worker writes a number for every file; the window reads the last one whenever it likes.
+@derive(Copy)
+pub struct Gate { pub wanted: u64 = 0, pub ticket: u64 = 0, pub done: u64 = 0 }
+
+/// What the helper asks the desktop, so that the window never waits for it.
+@derive(Copy)
+pub enum Question { Look, Folder }
+
+/// What connects the window with its worker and its helper.
+pub struct Wires {
+    pub gate: std.sync.Mutex<Gate>
+    pub jobs: std.sync.Channel<Job>
+    pub questions: std.sync.Channel<Question>
+    pub answers: std.sync.Channel<Msg>
+}
+
+pub fn Wires.new() -> Wires {
+    Wires {
+        gate: std.sync.Mutex.new(Gate {})
+        jobs: std.sync.Channel.new(0)
+        questions: std.sync.Channel.new(0)
+        answers: std.sync.Channel.new(0)
+    }
+}
+
+/// Only `ticket` is wanted from now on; 0 is nobody's.
+pub fn Wires.want(w: Wires, ticket: u64) { std.sync.Mutex.with(w.gate) { mut g => g.wanted = ticket } }
+
+/// Notes that the job with `ticket` has done `n` files. False when nobody wants it any more.
+priv fn Wires.note(w: Wires, ticket: u64, n: u64) -> bool {
+    std.sync.Mutex.with(w.gate) { mut g =>
+        g.ticket = ticket
+        g.done = n
+        g.wanted == ticket
+    }
+}
+
+/// The last number of the job that has the ticket.
+pub fn Wires.count(w: Wires) -> Msg {
+    let g = std.sync.Mutex.with(w.gate) { mut g => g }
+    .Counted { ticket: g.ticket, done: g.done }
+}
+
+/// Does one job after the other until the jobs are closed.
+pub fn Wires.work(w: Wires) needs { core.Files, core.Log, std.sys.Clock } {
+    while (try w.jobs.recv()).ok() is .Some(job) {
+        if w.answer(move job) is .Some(m) { let _ = w.answers.send(move m) }
+    }
+}
+
+priv fn Wires.answer(w: Wires, move job: Job) -> Option<Msg> needs { core.Files, core.Log, std.sys.Clock } {
+    match move job {
+        .Recall => .Some(.Remembered { last: last() })
+        .Look { ticket, root, subfolders } => {
+            if !w.note(ticket, 0) { return .None }
+            .Some(.Found { ticket, plan: try core.plan(root, subfolders) { n => w.note(ticket, n) } })
+        }
+        .Sort { ticket, plan } => {
+            if !w.note(ticket, 0) { return .Some(.Ran { ticket, report: .Ok(core.Report { stopped: true }), last: last() }) }
+            let at = std.sys.Clock.wall().ns / 1000000000
+            let report = try core.sort(plan, at) { n => w.note(ticket, n) }
+            .Some(.Ran { ticket, report, last: last() })
+        }
+        .Undo { ticket } => {
+            if !w.note(ticket, 0) { return .Some(.Ran { ticket, report: .Ok(core.Report { stopped: true }), last: last() }) }
+            let report = try core.undo() { n, _all => w.note(ticket, n) }
+            .Some(.Ran { ticket, report, last: last() })
+        }
+    }
+}
+
+priv fn last() -> Last needs { core.Log, std.sys.Clock } {
+    match try core.last_run() {
+        .Ok(.Some(run)) => {
+            let at = (try std.time.local(std.time.Timestamp { ns: run.at * 1000000000 })).ok()
+            .Run { run, at }
+        }
+        .Ok(.None) => .None
+        .Err(e) => .Unreadable { why: e.why }
+    }
+}
+
+/// Asks the desktop until the questions are closed.
+pub fn Wires.help(w: Wires) needs { Desktop, std.sys.Clock } {
+    while (try w.questions.recv()).ok() is .Some(q) {
+        let _ = w.answers.send(match q {
+            .Look => .Seen { look: Desktop.look(), now: now() }
+            .Folder => pick()
+        })
+    }
+}
+
+pub fn now() -> Option<std.time.DateTime> needs { std.sys.Clock } { (try std.time.local(std.sys.Clock.wall())).ok() }
+
+pub fn pick() -> Msg needs { Desktop } {
+    match try Desktop.pick_folder() {
+        .Ok(folder) => .Picked { folder }
+        .Err(e) => .NoDialog { why: e.why }
+    }
+}
+
+/// Lets the worker and the helper go once they are done with what they have.
+pub fn Wires.close(w: Wires) {
+    w.want(0)
+    std.sync.Channel.close(w.jobs)
+    std.sync.Channel.close(w.questions)
+}
+
+/// After the worker and the helper are gone.
+pub fn Wires.release(move w: Wires) {
+    let Wires { gate, jobs, questions, answers } = move w
+    let _ = std.sync.Mutex.into_inner(move gate)
+    std.sync.Channel.release(move jobs)
+    std.sync.Channel.release(move questions)
+    std.sync.Channel.release(move answers)
+}
