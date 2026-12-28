@@ -1,0 +1,45 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+pub const USAGE: str = "usage: magpie [--version] [FOLDER]"
+
+/// What the command line asks for.
+@derive(Eq, Show)
+pub enum Start {
+    Version
+    /// `picture` means that nobody is there: the window is drawn into a file and closes itself.
+    Window { folder: Option<str>, picture: bool }
+    /// Something in the command line has no meaning.
+    Wrong { arg: str }
+}
+
+/// Reads the arguments after the program's name.
+pub fn Start.read(args: Vec<str>) -> Start {
+    let folder: Option<str> = .None
+    let picture = false
+    let only_folders = false
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        if !only_folders && arg.starts_with("-") {
+            match arg {
+                "--version" => return .Version
+                "--" => { only_folders = true }
+                // `ui` reads these two and their values itself.
+                "--headless-render" | "--frames" => {
+                    if i >= args.len() { return .Wrong { arg } }
+                    picture = picture || arg == "--headless-render"
+                    i += 1
+                }
+                _ => return .Wrong { arg }
+            }
+            continue
+        }
+        if folder is .Some(_) || arg == "" { return .Wrong { arg } }
+        folder = .Some(arg)
+    }
+    .Window { folder, picture }
+}
