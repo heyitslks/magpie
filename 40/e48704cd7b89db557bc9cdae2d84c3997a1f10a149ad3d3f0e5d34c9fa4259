@@ -1,0 +1,19 @@
+core/api.blood
+  s_e3f46b175a1b11::t_c1075530611702 23,25-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40e48704cd7b89db557bc9cdae2d84c3997a1f10a149ad3d3f0e5d34c9fa4259",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
