@@ -64,11 +64,11 @@ priv fn system() -> core.System {
 
 /// Gives `m` to the state and does what it orders, until nothing is left to do. The answer is how
 /// far the list has to move, which only the window itself can do.
-priv fn Wires.tell(w: Wires, mut s: State, move m: Msg) -> Option<Step> needs { Desktop } {
+priv fn Wires.tell(w: Wires, mut s: State, move m: Msg) -> Option<Step> needs { Desktop, std.sys.Clock } {
     let step: Option<Step> = .None
     let left: Vec<Msg> = [move m]
     while (try left.pop()).ok() is .Some(next) {
-        let .Some(order) = s.update(move next) else { continue }
+        let .Some(order) = s.update(move next, std.sys.Clock.now()) else { continue }
         match move order {
             .Pick => if system() is .Linux { let _ = w.questions.send(.Folder) } else { left.push(pick()) }
             .Glance => { let _ = w.questions.send(.Look) }
@@ -79,7 +79,7 @@ priv fn Wires.tell(w: Wires, mut s: State, move m: Msg) -> Option<Step> needs { 
                 let _ = w.jobs.send(move job)
             }
             .Collect => {
-                let _ = s.update(w.count())
+                let _ = s.update(w.count(), std.sys.Clock.now())
                 while w.answers.try_recv() is .Ok(answer) { left.push(move answer) }
             }
         }
@@ -88,7 +88,7 @@ priv fn Wires.tell(w: Wires, mut s: State, move m: Msg) -> Option<Step> needs { 
 }
 
 /// Waits for every answer that is still to come, for a picture without a timer.
-priv fn Wires.settle(w: Wires, mut s: State) needs { Desktop } {
+priv fn Wires.settle(w: Wires, mut s: State) needs { Desktop, std.sys.Clock } {
     while s.waiting() {
         let .Ok(answer) = try w.answers.recv() else { return }
         let _ = w.tell(mut s, move answer)

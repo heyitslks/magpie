@@ -71,6 +71,8 @@ pub struct State {
     pub phase: Phase = .Start
     /// The last ticket that was given out.
     pub tickets: u64 = 0
+    /// From when on the buttons of the footer work, by the clock of `update`.
+    pub settled: u64 = 0
 }
 
 pub enum Msg {
@@ -142,7 +144,8 @@ pub fn State.waiting(s: State) -> bool {
     s.running() || s.phase is .Looking { .. } || s.last is .Unknown || s.dialog is .Open || s.glancing
 }
 
-/// Whether the user can do `what` now. An open dialog takes the window with it on every system, so
+/// Whether the user can do `what` now, apart from the moment in which `update` ignores the buttons
+/// of the footer. An open dialog takes the window with it on every system, so
 /// that no folder arrives in the middle of a run.
 pub fn State.allows(s: State, what: Action) -> bool {
     match what {
@@ -155,11 +158,36 @@ pub fn State.allows(s: State, what: Action) -> bool {
     }
 }
 
-/// The next state, and what has to be done for it.
-pub fn State.update(mut s: State, move m: Msg) -> Option<Order> {
+/// How long the buttons of the footer do nothing after one of them changed, in nanoseconds.
+pub const SETTLE: u64 = 500000000
+
+/// The next state, and what has to be done for it. `at` is when `m` came, in nanoseconds of a clock
+/// that never goes back.
+///
+/// For `SETTLE` after a button of the footer changed what it does, all of them ignore the user:
+/// they trade places, and the second half of a double click was meant for what was there before.
+pub fn State.update(mut s: State, move m: Msg, at: u64) -> Option<Order> {
+    let before = s.offer()
+    let order = s.take(move m, at)
+    if s.offer() != before { s.settled = at + SETTLE }
+    order
+}
+
+/// Which buttons of the footer are on. No button changes from one plan, run or job to another
+/// without being off in between, so this changes whenever a click would do something else.
+priv fn State.offer(s: State) -> (bool, bool, bool) { (s.allows(.Sort), s.allows(.Stop), s.allows(.Undo)) }
+
+priv fn State.heeds(s: State, what: Action, at: u64) -> bool {
+    match what {
+        .Choose | .Subfolders => true
+        .Sort | .Stop | .Undo => at >= s.settled
+    }
+}
+
+priv fn State.take(mut s: State, move m: Msg, at: u64) -> Option<Order> {
     match move m {
         .Given { folder } => if s.allows(.Choose) { .Some(s.look_through(move folder, [], .None)) } else { .None }
-        .Do { what } => if s.allows(what) { s.act(what) } else { .None }
+        .Do { what } => if s.allows(what) && s.heeds(what, at) { s.act(what) } else { .None }
         .Picked { folder } => {
             if !(s.dialog is .Open) { return .None }
             s.dialog = .Shut

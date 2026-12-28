@@ -7,7 +7,20 @@ namespace magpie
 @derive(Copy, Eq, Show)
 enum Owed { Look { ticket: u64 }, Run { ticket: u64 }, Memory, Dialog, Glance }
 
-struct World { s: State, owed: Vec<Owed> }
+/// `quiet` is until when no button of the footer may work.
+struct World { s: State, owed: Vec<Owed>, at: u64 = 0, quiet: u64 = 0 }
+
+/// What a click on Sort, Stop and Undo would do, in full.
+@derive(Eq)
+struct Meaning { sort: Option<core.Plan>, stop: Option<u64>, undo: Option<core.LastRun> }
+
+priv fn meaning(s: State) -> Meaning {
+    Meaning {
+        sort: if s.allows(.Sort) && s.phase is .Ready { plan, .. } { .Some(plan.clone()) } else { .None }
+        stop: if s.allows(.Stop) { .Some(s.tickets) } else { .None }
+        undo: if s.allows(.Undo) && s.last is .Run { run, .. } { .Some(run.clone()) } else { .None }
+    }
+}
 
 priv fn a_plan(root: str, n: u64) -> core.Plan {
     core.Plan {
@@ -55,7 +68,8 @@ priv fn answer(mut t: std.Tape, owed: Owed) -> Msg {
 priv fn check_send(mut w: World, move m: Msg) needs { std.test.Asserts } {
     let before = w.s.clone()
     let run_owed = w.owed.any { o => o is .Run { .. } }
-    let order = w.s.update(move m)
+    let order = w.s.update(move m, w.at)
+    if meaning(w.s) != meaning(before) { w.quiet = w.at + SETTLE }
     match order {
         .None => {}
         .Some(.Collect) | .Some(.Stop) | .Some(.Scroll { .. }) => {}
@@ -102,7 +116,7 @@ priv fn check_send(mut w: World, move m: Msg) needs { std.test.Asserts } {
 
 priv fn check_unmoved(mut w: World, move m: Msg) needs { std.test.Asserts } {
     let before = w.s.clone()
-    assert w.s.update(move m) is .None
+    assert w.s.update(move m, w.at) is .None
     assert w.s == before
 }
 
@@ -122,10 +136,12 @@ test "no order of clicks and answers breaks a rule" (seed: u64, mut t: std.Tape)
     for _ in 0..20 {
         let w = World { s: State { system: .Mac, look: .Light }, owed: [.Memory] }
         for _ in 0..60 {
+            w.at += [0u64, 1, SETTLE - 1, SETTLE][t.pick(4)]
             match t.pick(8) {
                 0 | 1 | 2 => {
                     let what = any_action(mut t)
-                    if w.s.allows(what) { check_send(mut w, .Do { what }) } else { check_unmoved(mut w, .Do { what }) }
+                    let quiet = what is .Sort | .Stop | .Undo && w.at < w.quiet
+                    if w.s.allows(what) && !quiet { check_send(mut w, .Do { what }) } else { check_unmoved(mut w, .Do { what }) }
                 }
                 3 => check_send(mut w, [Msg.Poll, .Glance, .Resized, .Scroll { step: .Down }][t.pick(4)].clone())
                 4 => check_unmoved(mut w, .Counted { ticket: w.s.tickets + 1, done: 7 })
@@ -147,27 +163,30 @@ test "no order of clicks and answers breaks a rule" (seed: u64, mut t: std.Tape)
 
 priv fn started() -> State { State { system: .Mac, look: .Light, last: .None } }
 
+/// Sends `m` as soon as every button works again.
+priv fn State.later(mut s: State, move m: Msg) -> Option<Order> { s.update(move m, s.settled) }
+
 priv fn ready(n: u64) -> State {
     let s = started()
-    let _ = s.update(.Given { folder: "/a" })
-    let _ = s.update(.Found { ticket: s.tickets, plan: .Ok(a_plan("/a", n)) })
+    let _ = s.later(.Given { folder: "/a" })
+    let _ = s.later(.Found { ticket: s.tickets, plan: .Ok(a_plan("/a", n)) })
     s
 }
 
 test "a tick while looking starts over and drops the old answer" {
     let s = started()
-    let _ = s.update(.Given { folder: "/a" })
+    let _ = s.later(.Given { folder: "/a" })
     let old = s.tickets
-    assert s.update(.Do { what: .Subfolders }) is .Some(.Work { job: .Look { subfolders: true, .. } })
-    let _ = s.update(.Found { ticket: old, plan: .Ok(a_plan("/a", 9)) })
+    assert s.later(.Do { what: .Subfolders }) is .Some(.Work { job: .Look { subfolders: true, .. } })
+    let _ = s.later(.Found { ticket: old, plan: .Ok(a_plan("/a", 9)) })
     assert s.phase is .Looking { .. }
-    let _ = s.update(.Found { ticket: s.tickets, plan: .Ok(a_plan("/a", 3)) })
+    let _ = s.later(.Found { ticket: s.tickets, plan: .Ok(a_plan("/a", 3)) })
     assert s.phase is .Ready { plan, .. } && plan.moves.len() == 3
 }
 
 test "a folder of the system is refused and nobody looks through it" {
     let s = started()
-    assert s.update(.Given { folder: "/" }) is .Some(.Stop)
+    assert s.later(.Given { folder: "/" }) is .Some(.Stop)
     assert s.phase is .Refused { why: .System, .. }
 }
 
@@ -178,17 +197,17 @@ test "a plan without files cannot be sorted" {
 
 test "a run takes every control but Stop, and Stop works once" {
     let s = ready(3)
-    assert s.update(.Do { what: .Sort }) is .Some(.Work { job: .Sort { .. } })
+    assert s.later(.Do { what: .Sort }) is .Some(.Work { job: .Sort { .. } })
     assert !s.allows(.Choose) && !s.allows(.Subfolders) && !s.allows(.Sort) && !s.allows(.Undo)
-    assert s.update(.Do { what: .Stop }) is .Some(.Stop)
+    assert s.later(.Do { what: .Stop }) is .Some(.Stop)
     assert !s.allows(.Stop)
 }
 
 test "a stopped run can be undone" {
     let s = ready(3)
-    let _ = s.update(.Do { what: .Sort })
-    let _ = s.update(.Do { what: .Stop })
-    let _ = s.update(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 1, stopped: true }), last: a_run("/a", 1) })
+    let _ = s.later(.Do { what: .Sort })
+    let _ = s.later(.Do { what: .Stop })
+    let _ = s.later(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 1, stopped: true }), last: a_run("/a", 1) })
     assert s.phase is .Done { report: core.Report { moved: 1, stopped: true, .. }, .. }
     assert s.allows(.Undo)
 }
@@ -196,9 +215,9 @@ test "a stopped run can be undone" {
 test "undo looks through the folder on screen again" {
     let s = ready(3)
     s.last = a_run("/b", 5)
-    assert s.update(.Do { what: .Undo }) is .Some(.Work { job: .Undo { .. } })
+    assert s.later(.Do { what: .Undo }) is .Some(.Work { job: .Undo { .. } })
     assert s.phase is .Undoing { of: "/b", all: 5, .. }
-    let next = s.update(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 5 }), last: .None })
+    let next = s.later(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 5 }), last: .None })
     assert next is .Some(.Work { job: .Look { root: "/a", .. } })
     assert s.phase is .Looking { back: .Some(PutBack { root: "/b", .. }), .. }
 }
@@ -206,24 +225,60 @@ test "undo looks through the folder on screen again" {
 test "undo without a folder on screen shows the folder that it put back" {
     let s = started()
     s.last = a_run("/b", 5)
-    let _ = s.update(.Do { what: .Undo })
-    let next = s.update(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 5 }), last: .None })
+    let _ = s.later(.Do { what: .Undo })
+    let next = s.later(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 5 }), last: .None })
     assert next is .Some(.Work { job: .Look { root: "/b", .. } })
 }
 
 test "a log that fails ends the run and what was moved can still be undone" {
     let s = ready(3)
-    let _ = s.update(.Do { what: .Sort })
-    let _ = s.update(.Ran { ticket: s.tickets, report: .Err(core.LogFailed { why: .Denied }), last: a_run("/a", 1) })
+    let _ = s.later(.Do { what: .Sort })
+    let _ = s.later(.Ran { ticket: s.tickets, report: .Err(core.LogFailed { why: .Denied }), last: a_run("/a", 1) })
     assert s.phase is .Halted { why: .Denied, .. }
     assert s.allows(.Undo) && !s.allows(.Sort)
 }
 
 test "a dialog that is open or failed leaves the plan alone" {
     let s = ready(3)
-    assert s.update(.Do { what: .Choose }) is .Some(.Pick)
+    assert s.later(.Do { what: .Choose }) is .Some(.Pick)
     assert !s.allows(.Choose) && !s.allows(.Sort)
-    let _ = s.update(.NoDialog { why: "no portal" })
+    let _ = s.later(.NoDialog { why: "no portal" })
     assert s.dialog is .Failed { .. }
     assert s.allows(.Sort)
+}
+
+const MS: u64 = 1000000
+
+test "a double click on Sort does not stop the run" {
+    let s = ready(3)
+    let at = s.settled
+    assert s.update(.Do { what: .Sort }, at) is .Some(.Work { job: .Sort { .. } })
+    assert s.allows(.Stop)
+    assert s.update(.Do { what: .Stop }, at + 200 * MS) is .None
+    assert s.phase is .Sorting { stopping: false, .. }
+    assert s.update(.Do { what: .Stop }, at + SETTLE) is .Some(.Stop)
+}
+
+test "a double click on Stop during an undo does not sort the new preview" {
+    let s = ready(3)
+    s.last = a_run("/a", 5)
+    let _ = s.later(.Do { what: .Undo })
+    let at = s.settled
+    assert s.update(.Do { what: .Stop }, at) is .Some(.Stop)
+    let _ = s.update(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 2, stopped: true }), last: a_run("/a", 3) }, at + 5 * MS)
+    let _ = s.update(.Found { ticket: s.tickets, plan: .Ok(a_plan("/a", 3)) }, at + 9 * MS)
+    assert s.allows(.Sort)
+    assert s.update(.Do { what: .Sort }, at + 200 * MS) is .None
+    assert s.phase is .Ready { .. }
+    assert s.update(.Do { what: .Sort }, at + 9 * MS + SETTLE) is .Some(.Work { job: .Sort { .. } })
+}
+
+test "a double click on Sort does not take back a run that is already over" {
+    let s = ready(3)
+    let at = s.settled
+    let _ = s.update(.Do { what: .Sort }, at)
+    let _ = s.update(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 3 }), last: a_run("/a", 3) }, at + 5 * MS)
+    assert s.allows(.Undo)
+    assert s.update(.Do { what: .Undo }, at + 200 * MS) is .None
+    assert s.phase is .Done { .. }
 }
