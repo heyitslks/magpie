@@ -1,4 +1,3 @@
-/// The commands that people and CI run in this repository. See `blood run tools`.
 Package {
     name: "tools"
     entry: "tools.main"

@@ -3,7 +3,6 @@
 
 namespace core
 
-/// Asserts what `guarded` says about each of these folders.
 priv fn assert_guarded(system: System, want: bool, roots: [str]) needs { std.test.Asserts } {
     for root in roots { std.test.assert_eq("$system $root", guarded(root, system), want) }
 }

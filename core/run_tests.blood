@@ -3,7 +3,6 @@
 
 namespace core
 
-/// Sorts everything below the root, subfolders included.
 priv fn sorted(mut w: World) -> Report fails { Refused, LogFailed } {
     let p = w.plan(true)?
     w.sort(p)?
@@ -198,7 +197,6 @@ test "an undo goes on past what the user changed, and keeps what could not go ba
     assert w.undo()? == Report { moved: 4, numbered: 1, failed: 1, why: .Some(.Gone) }
     assert w.paths() == ["b (1).png", "b.png", "d.jpg", "e.txt", "in", "in/c.png", "jpg", "jpg/new.jpg"]
     assert w.last_run()?.get()?.files == 1
-    // The file comes back from the trash, so the next undo finds it.
     let png = w.add(.Some(0), "png", .Folder)
     let _ = w.add(.Some(png), "a.png", .File)
     assert w.undo()? == Report { moved: 1 }

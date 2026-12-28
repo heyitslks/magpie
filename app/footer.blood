@@ -3,27 +3,21 @@
 
 namespace magpie
 
-/// The button at the right end of the footer.
 @derive(Copy, Eq, Show)
 pub enum Main {
-    /// The start page has its own.
     None
-    /// The number of files is on the button when there is a plan with files.
     Sort { files: u64 }
     Stop
 }
 
-/// What the footer says and offers.
 @derive(Eq, Show)
 pub struct Footer {
     pub status: str
     pub facts: Vec<str> = []
-    /// From 0 to 1 while files are moved.
     pub progress: Option<f32> = .None
     pub main: Main = .Sort { files: 0 }
 }
 
-/// `.None` as long as there is nothing to say.
 pub fn State.footer(s: State) -> Option<Footer> {
     let f = s.footer_of_phase()
     let (status, why): (str, str) = if s.dialog is .Failed { why } {
@@ -75,7 +69,6 @@ priv fn State.footer_of_phase(s: State) -> Option<Footer> {
     }
 }
 
-/// `facts` with what an undo did just now before them, and the run that Undo would take back after them.
 priv fn State.around(s: State, move facts: Vec<str>) -> Vec<str> {
     let out = match s.news() {
         .Some(.PutBack { root, report }) => words.put_back(report, root)

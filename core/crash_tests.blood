@@ -10,20 +10,16 @@ priv const EVERY: [Manners; 5] = [
     Manners { cased: false, steady: false, windows: true },
 ]
 
-/// A tree in which a run has to do everything that it can do: make folders and use one, number
-/// names, and move files out of the way of folders.
 priv fn hard(manners: Manners) -> World {
     World.on(manners).with(["a.png", "in/a.png", "png", "other", "README", "jpg/a.jpg", "b.JPG", "in/deep/a.png", "empty/"])
 }
 
-/// Every way to stop the world: before which change, and what the change leaves.
 priv fn stops(changes: u64) -> Vec<(u64, Cut)> {
     let out: Vec<(u64, Cut)> = []
     for n in 0..changes { for cut in [Cut.Clean, .Half, .Unended] { out.push((n, cut)) } }
     out
 }
 
-/// Undoes what is left of a run after a crash. It says what went wrong, if anything did.
 priv fn finish(mut w: World, before: Vec<Spot>) -> Option<str> {
     w.restart()
     let known = match (try w.last_run()) { .Ok(run) => run is .Some(_), .Err(why) => return .Some("last_run: $why") }
@@ -71,7 +67,6 @@ test "an undo that dies at any point can be run again" {
     }
 }
 
-/// A run that dies at any point, then an undo that dies at any point, then another undo.
 priv fn assert_twice(manners: Manners) needs { std.test.Asserts } fails { Refused } {
     let start = hard(manners)
     let before = start.tree()

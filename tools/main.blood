@@ -1,8 +1,6 @@
 // Copyright the magpie contributors.
 // SPDX-License-Identifier: Apache-2.0
 
-/// Command tools does the work around magpie: generated files, checks of the repository, and
-/// releases. Run it from the repository root.
 namespace tools
 
 priv const USAGE: str = """
@@ -28,7 +26,6 @@ priv const USAGE: str = """
 
     """
 
-/// Why a command stops, ready to print.
 struct Stop { why: str }
 
 pub fn main() -> u8 {
@@ -90,7 +87,6 @@ fn attempt(program: str, args: Vec<str>, folder: str = "") -> std.sys.Output nee
     }
 }
 
-/// Runs a program that must succeed, and gives its output.
 fn run(program: str, args: Vec<str>, folder: str = "") -> str needs { std.sys.Process } fails { Stop } {
     let output = attempt(program, args, folder)?
     if !(output.status is .Code { code: 0 }) {
@@ -99,7 +95,6 @@ fn run(program: str, args: Vec<str>, folder: str = "") -> str needs { std.sys.Pr
     output.stdout.clone()
 }
 
-/// The lines of a text, without an empty last one.
 fn lines(text: str) -> Vec<str> {
     let all = std.text.split(text, "\n")
     if all.len() > 0 && all[all.len() - 1].len() == 0 { all.truncate(all.len() - 1) }

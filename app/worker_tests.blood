@@ -3,7 +3,6 @@
 
 namespace magpie
 
-/// A log without a run, in which nobody can write.
 priv layer Log.Blank: core.Log {
     fn read() -> Option<str> fails { core.LogFailed } { .None }
     fn start() fails { core.LogFailed } { fail core.LogFailed { why: .Denied } }
@@ -14,13 +13,11 @@ priv layer Log.Blank: core.Log {
     fn clear() fails { core.LogFailed } { fail core.LogFailed { why: .Denied } }
 }
 
-/// A log that nobody can read.
 priv layer Log.Shut: core.Log needs { core.Log } {
     fn read() -> Option<str> fails { core.LogFailed } { fail core.LogFailed { why: .Denied } }
     ..
 }
 
-/// A disk on which nothing works.
 priv layer Files.Shut: core.Files {
     fn list(folder: str) -> core.Listing fails { core.Refused } {
         let _ = folder
@@ -44,7 +41,6 @@ priv layer Files.Shut: core.Files {
     }
 }
 
-/// What the worker says to an undo that the window wants.
 priv fn undone() -> Option<Msg> needs { core.Files, core.Log, std.sys.Clock } {
     let w = Wires.new()
     w.want(1)

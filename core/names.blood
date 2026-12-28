@@ -5,7 +5,6 @@
 /// between its names on every system. Only `full` turns it into a path for the disk.
 namespace core
 
-/// A name that can stand in a folder.
 priv type Name = str where is_name(self)
 
 /// A path from the folder of a run to something in it, which can never lead out of that folder.
@@ -36,7 +35,6 @@ priv fn is_below(path: str) -> bool {
     len != dots || len > 2
 }
 
-/// Where files go whose extension cannot name a folder, or that have none.
 priv const OTHER: str = "other"
 
 /// Names that Windows keeps for devices, in every folder.
@@ -61,24 +59,20 @@ priv fn extension(name: str) -> Option<str> {
     .Some(end.to_owned())
 }
 
-/// The folder that a file called `name` belongs in.
 priv fn folder_of(name: str) -> str {
     let .Some(end) = extension(name) else { return OTHER }
     let folder = std.text.lower(end)
     if DEVICES.any({ device => device == folder }) { "${folder}_" } else { folder }
 }
 
-/// `name` with a number before its extension, or `name` itself for 0.
 priv fn numbered(name: str, n: u64) -> str {
     if n == 0 { return name.clone() }
     let .Some(end) = extension(name) else { return "$name ($n)" }
     "${name[..name.len() - end.len() - 1]} ($n).$end"
 }
 
-/// The path of `name` in the folder `dir`, which is empty for the folder of the run.
 priv fn under(dir: str, name: str) -> str { if dir == "" { name.clone() } else { "$dir/$name" } }
 
-/// The folder that `path` is in, and its name there.
 priv fn parted(path: str) -> (str, str) {
     let slash = std.text.rfind(path, "/") ?? return ("", path.clone())
     (path[..slash].clone(), path[slash + 1..].clone())

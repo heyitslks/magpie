@@ -3,12 +3,10 @@
 
 namespace magpie
 
-/// `DBusConnection *`
 @derive(Copy)
 @repr(transparent)
 priv struct Bus { priv raw: u64 }
 
-/// `DBusMessage *`
 @derive(Copy)
 @repr(transparent)
 priv struct BusMessage { priv raw: u64 }
@@ -106,7 +104,6 @@ priv fn bus_address() -> Option<str> needs { std.sys.Env } {
     .Some("unix:path=$path/bus")
 }
 
-/// What `e` says, and frees it.
 priv fn bus_failure(mut e: BusError) -> NoDialog needs { LinuxDesktop } {
     defer LinuxDesktop.free_error(mut e)
     let name = text_at(e.name)
@@ -207,7 +204,6 @@ priv fn read_number(mut at: BusCursor) -> Option<u32> needs { LinuxDesktop } {
     .Some(number[0])
 }
 
-/// The text or the object path at `at`.
 priv fn read_text(mut at: BusCursor) -> Option<str> needs { LinuxDesktop } {
     let kind = LinuxDesktop.kind(mut at)
     if kind != BUS_TEXT && kind != BUS_PATH { return .None }
@@ -258,7 +254,6 @@ priv fn listen(bus: Bus, rule: str) needs { LinuxDesktop } fails { NoDialog } {
     }
 }
 
-/// Opens the dialog and returns the path of the request.
 priv fn ask_for_folder(bus: Bus) -> str needs { LinuxDesktop } fails { NoDialog } {
     let no_memory = NoDialog { why: "there is no memory for a dialog" }
     let .Some(m) = LinuxDesktop.new_call(PORTAL, PORTAL_PATH, c"org.freedesktop.portal.FileChooser", c"OpenFile") else { fail no_memory }
@@ -318,7 +313,6 @@ priv fn lost_owner(m: BusMessage) -> bool needs { LinuxDesktop } {
     read_text(mut at) == .Some("")
 }
 
-/// The folder in a `Response`, which holds how the dialog ended and then what the user picked.
 priv fn read_response(m: BusMessage) -> Option<str> needs { LinuxDesktop } fails { NoDialog } {
     let at = BusCursor {}
     let _ = LinuxDesktop.start_reading(m, mut at)
@@ -341,7 +335,6 @@ priv fn read_response(m: BusMessage) -> Option<str> needs { LinuxDesktop } fails
     .None
 }
 
-/// The path that a `file://` URI names. Every byte of it can be written as `%` and two digits.
 priv fn path_of_uri(uri: str) -> str fails { NoDialog } {
     let elsewhere = NoDialog { why: "the picked folder is not on this machine" }
     let rest = uri.strip_prefix("file://") catch { NotFound { .. } => fail elsewhere }

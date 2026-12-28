@@ -3,11 +3,9 @@
 
 namespace core
 
-/// One folder of the preview, and how many files go into it.
 @derive(Eq, Show)
 pub struct Group { pub folder: str, pub files: u64 }
 
-/// What a run leaves where it is.
 @derive(Copy, Eq, Show)
 pub struct Skipped {
     /// Hidden and system files.
@@ -20,7 +18,6 @@ pub struct Skipped {
     pub closed: u64 = 0
 }
 
-/// One file that has to move.
 @derive(Eq, Show)
 pub struct Planned {
     /// Where the file is, from the root on, with `/` between the names on every system.

@@ -3,7 +3,6 @@
 
 namespace magpie
 
-/// Where the log lies if every folder of the user is `root`.
 priv fn log_in(root: str) -> str {
     match std.os.target() {
         .Windows => "$root\\Magpie\\last-run.log"

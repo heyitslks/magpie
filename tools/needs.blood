@@ -3,11 +3,8 @@
 
 namespace tools
 
-/// What a program takes from the system that it runs on.
 struct Needs {
-    /// The names of the functions and Objective-C classes. A method of Objective-C is `.<name>`.
     functions: Vec<str>
-    /// The oldest system: a version of macOS or of glibc, and nothing for Windows.
     oldest: str = ""
 }
 
@@ -34,12 +31,10 @@ priv const UNWANTED: [str; 39] = [
 /// NSWorkspace for icons, so the class itself is not unwanted.
 priv const UNWANTED_METHODS: [str; 4] = [".openURL", ".openFile", ".openApplicationAtURL", ".launchApp"]
 
-/// The functions among `functions` that magpie must not call.
 fn unwanted(functions: Vec<str>) -> Vec<str> {
     [f.clone() for f in functions if UNWANTED.any({ name => f == name }) || UNWANTED_METHODS.any({ start => f.starts_with(start) })]
 }
 
-/// Reads a program for macOS, Linux or Windows. `None` means that it is none of them, or damaged.
 fn needs_of(bytes: [u8]) -> Option<Needs> {
     if binfmt.parse_elf64(bytes) is .Some(file) { return elf_needs(bytes, file) }
     if binfmt.parse_macho64(bytes) is .Some(file) { return macho_needs(bytes, file) }

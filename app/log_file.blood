@@ -62,12 +62,10 @@ priv fn close_file(move file: Option<std.os.Fd>) needs { std.os.Libc } {
     if move file is .Some(fd) { std.os.close_quiet(move fd) }
 }
 
-/// Puts `next` into `slot`, and closes what was there.
 priv fn hold(mut slot: Option<std.os.Fd>, move next: Option<std.os.Fd>) needs { std.os.Libc } {
     close_file(std.mem.replace(mut slot, move next))
 }
 
-/// `None` if the system does not say where the user's files are.
 priv fn log_path() -> Option<str> needs { std.sys.Env } {
     let folder = match std.os.target() {
         .Windows => std.path.join_in(.Windows, std.sys.Env.var_non_empty("LOCALAPPDATA")?, "Magpie")
@@ -143,7 +141,6 @@ priv fn clear_log(mut files: LogFiles, path: str) needs { std.os.Libc } fails { 
     }
 }
 
-/// Makes `folder` and what is missing above it, for the user alone.
 priv fn make_folders(folder: str) needs { std.os.Libc } fails { std.os.Errno } {
     try { std.os.mkdir(folder, 0x1C0)? } catch {
         std.os.Errno { code } => if code == std.os.ENOENT {

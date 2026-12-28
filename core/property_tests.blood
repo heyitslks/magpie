@@ -1,14 +1,12 @@
 // Copyright the magpie contributors.
 // SPDX-License-Identifier: Apache-2.0
 
-/// What holds for every tree, on every kind of disk.
 namespace core
 
 priv const STEMS: [str; 9] = ["a", "a (1)", "b", "png", "PNG", "other", "Other", "jpg", "png (1)"]
 priv const ENDS: [str; 9] = ["", "", "", ".png", ".png", ".PNG", ".jpg", ".con", ".tar.png"]
 priv const FOLDERS: [str; 10] = ["png", "PNG", "other", "jpg", "con_", "in", "a.png", "a", "Tool.app", ".git"]
 
-/// A small tree in which many names meet.
 priv fn draw_world(mut t: std.Tape) -> World {
     let w = World.on(Manners { cased: t.bool(), steady: t.bool(), windows: t.bool() })
     let folders: Vec<u64> = [0]
@@ -32,7 +30,6 @@ priv fn draw_world(mut t: std.Tape) -> World {
 
 priv fn World.is_hidden(w: World, i: u64) -> bool { w.things[i].hidden || w.things[i].name.starts_with(".") }
 
-/// Whether the plan of a run through all subfolders has to hold the thing `i`, by the rules alone.
 priv fn World.has_to_move(w: World, i: u64) -> bool {
     if !(w.things[i].kind is .File) || w.is_hidden(i) { return false }
     let up = w.things[i].up ?? 0
@@ -46,7 +43,6 @@ priv fn World.has_to_move(w: World, i: u64) -> bool {
     true
 }
 
-/// Whether a run did what its plan says, and nothing else.
 priv fn is_done(before: World, after: World, p: Plan, report: Report) -> bool {
     let failed: u64 = 0
     for old in before.tree() {
@@ -64,7 +60,6 @@ priv fn is_done(before: World, after: World, p: Plan, report: Report) -> bool {
         let numbers = [n for n in 0..40 if name == numbered(here[0].name, n)]
         if before.spelled(dir) != here[0].folder || numbers.len() == 0 { return false }
     }
-    // What is new are folders of the plan.
     let old = [spot.token for spot in before.tree()]
     let made = [spot.clone() for spot in after.tree() if !old.any({ token => token == spot.token })]
     failed == report.failed && report.moved + failed == p.moves.len() &&

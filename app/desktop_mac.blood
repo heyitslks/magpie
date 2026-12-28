@@ -7,7 +7,6 @@ namespace magpie
 @repr(transparent)
 priv struct ObjcClass { priv raw: u64 }
 
-/// An Objective-C object that the autorelease pool frees.
 @derive(Copy)
 @repr(transparent)
 priv struct ObjcObject { priv raw: u64 }

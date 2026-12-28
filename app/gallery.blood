@@ -1,7 +1,6 @@
 // Copyright the magpie contributors.
 // SPDX-License-Identifier: Apache-2.0
 
-/// Every state of the window with made-up files, to look at and to test.
 namespace magpie.gallery
 
 pub struct Picture { pub name: str, pub state: magpie.State }
@@ -89,8 +88,6 @@ pub fn state_of(name: str) -> magpie.State fails { std.NotFound } {
     fail std.NotFound {}
 }
 
-/// Shows one picture: `gallery NAME light|dark --headless-render out.png --frames 2`. Without a name
-/// that it knows it prints all names.
 pub fn main() -> u8 {
     provide { std.sys.SystemEnv, std.sys.SystemStdio, ui.WindowHost } {
         let args = std.os.args()

@@ -3,7 +3,6 @@
 
 namespace tools
 
-/// A mistake in one line of `core`, what goes wrong with it, and the test that must notice.
 struct Mistake { what: str, noticed_by: str, file: str, right: str, wrong: str }
 
 /// How many copies of `core` are tested at a time. Each run uses several cores.
@@ -48,7 +47,6 @@ priv fn test_lane(all: Vec<Mistake>, lane: u64, copy: str) -> Vec<str> needs { s
     unnoticed
 }
 
-/// Whether the picked tests of `core` in a folder pass.
 priv fn passes(folder: str, picked: Vec<str>) -> bool needs { std.sys.Process } fails { Stop } {
     // Several of these run at once, so on a small machine a test needs longer than usual. Without
     // `--db`, Blood would keep a store for every copy in the user's cache and never delete it.

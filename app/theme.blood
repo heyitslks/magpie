@@ -61,7 +61,6 @@ pub fn Paint.off(p: Paint) -> Paint {
     }
 }
 
-/// A font of `size` points in lines of `line` points.
 pub fn font(size: f32, line: f32, face: u8, align: ui.TextAlign = .Left) -> ui.Font {
     ui.Font { size_pt: size, line_height: line, trim_line_height: false, face, align }
 }

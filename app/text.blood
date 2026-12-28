@@ -3,7 +3,6 @@
 
 namespace magpie
 
-/// One line of text, cut at its end when it is too long.
 pub fn one_line(mut v: ui.View<Msg>, key: str, text: str, f: ui.Font, color: ui.Color) {
     v.text_box(key, text, .Fill, .Fixed { pt: f.line_height }, v.style(ui.Style { font: f, color: .Some(color) }))
 }
@@ -16,7 +15,6 @@ pub fn lines(mut v: ui.View<Msg>, key: str, text: str, f: ui.Font, color: ui.Col
     }
 }
 
-/// Centred text with lines as far apart as `f` says. A screen reader gets it in one piece.
 pub fn paragraph(mut v: ui.View<Msg>, key: str, text: str, width: f32, f: ui.Font, color: ui.Color) {
     let rows = broken(mut v, text, width, f)
     let hidden = v.style(ui.Style { font: f, color: .Some(ui.Color.clear()) })
@@ -29,7 +27,6 @@ pub fn paragraph(mut v: ui.View<Msg>, key: str, text: str, width: f32, f: ui.Fon
     }
 }
 
-/// `text` in lines of `width` at most, broken at its spaces.
 priv fn broken(mut v: ui.View<Msg>, text: str, width: f32, f: ui.Font) -> Vec<str> {
     let rows: Vec<str> = []
     let row = ""
@@ -52,7 +49,6 @@ priv fn broken(mut v: ui.View<Msg>, text: str, width: f32, f: ui.Font) -> Vec<st
     rows
 }
 
-/// `text` if it fits into `width`, or else its two ends with an ellipsis between them.
 pub fn shortened(mut v: ui.View<Msg>, text: str, width: f32, f: ui.Font) -> str {
     if v.measure_text(text, f) <= width { return text.clone() }
     let ends: Vec<u64> = [0]

@@ -7,11 +7,9 @@ namespace tools
 enum System { Mac, Linux, Windows }
 
 struct Platform {
-    /// The name in the file names of a release.
     name: str
     system: System
     target: str
-    /// The program that the build writes and an archive holds.
     program: str
 }
 
@@ -29,7 +27,6 @@ priv const OLDEST_MACOS: str = "15.0"
 /// programs, has 2.39.
 priv const OLDEST_GLIBC: str = "2.38"
 
-/// What macOS and the archives know magpie by.
 priv const BUNDLE_ID: str = "io.github.heyitslks.magpie"
 
 /// Variables of the caller that say where the programs and the folders of the build are. Windows
@@ -44,7 +41,6 @@ priv fn named(platform: str) -> Platform fails { Stop } {
     fail Stop { why: "$platform is not one of ${std.text.join([p.name.clone() for p in PLATFORMS], ", ")}" }
 }
 
-/// The version that the program prints, from app/version.blood.
 fn version_in(source: str) -> str fails { Stop } {
     for line in lines(source) {
         if line.starts_with("pub const VERSION: str = \"") { return std.text.split(line, "\"")[1].clone() }
@@ -52,7 +48,6 @@ fn version_in(source: str) -> str fails { Stop } {
     fail Stop { why: "app/version.blood names no version" }
 }
 
-/// Builds magpie for one platform with the settings of a release, and writes it to `out`.
 fn build(platform: str, out: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let p = named(platform)?
     let program = "$out/${p.program}"
@@ -79,7 +74,6 @@ fn build(platform: str, out: str) needs { std.sys.Fs, std.sys.Env, std.sys.Proce
     say("built $program for $platform")
 }
 
-/// Checks what the finished program takes from the system.
 fn inspect(p: Platform, program: [u8]) fails { Stop } {
     let .Some(needs) = needs_of(program) else { fail Stop { why: "the program for ${p.name} cannot be read" } }
     let found = unwanted(needs.functions)
@@ -94,7 +88,6 @@ fn inspect(p: Platform, program: [u8]) fails { Stop } {
     }
 }
 
-/// The files of the bundle that this tool writes. The program and the signature come later.
 priv fn bundle(out: str) needs { std.sys.Fs, std.sys.Process } fails { Stop } {
     let contents = "$out/Magpie.app/Contents"
     let _ = run("mkdir", ["-p", "$contents/Resources"])?

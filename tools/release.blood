@@ -13,10 +13,8 @@ priv const BUNDLE: [str; 6] = [
     "Contents/Resources/magpie.icns", "Contents/_CodeSignature/CodeResources",
 ]
 
-/// A file of an archive, by its whole path there.
 struct Item { name: str, bytes: Vec<u8>, runs: bool = false }
 
-/// The number of a version such as `v0.4.0`, which the names of the release files hold.
 fn number_of(version: str) -> str fails { Stop } {
     let number = version.strip_prefix("v") ?? version
     let parts = std.text.split(number, ".")

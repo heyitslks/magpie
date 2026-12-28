@@ -26,7 +26,6 @@ priv const PREAMBLE: str = """
         blood run tools -- crates
     """
 
-/// Writes the notices from the license files, or checks that they are current.
 fn texts(check: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Stop } {
     let notices = notices()?
     if !check {
@@ -52,13 +51,11 @@ priv fn notices() -> str needs { std.sys.Fs, std.sys.Env } fails { Stop } {
     "$out${read(CRATE_NOTICES)?}"
 }
 
-/// A text with its title above it.
 fn titled(title: str, text: str) -> str {
     let rule = "-".repeat(80)
     "\n$rule\n$title\n$rule\n\n${text.trim_end()}\n"
 }
 
-/// The version of Blood that the workspace file names.
 fn toolchain(workspace: str) -> str fails { Stop } {
     for line in lines(workspace) {
         let field = line.trim()

@@ -3,22 +3,17 @@
 
 namespace core
 
-/// A run or an undo on its way.
 priv struct Work {
     tree: Tree
     /// The line that starts this part of the log. It is written together with the first operation,
     /// so whoever finds nothing to do leaves the log as it was.
     start: Option<Line>
-    /// Whether the log ends in the middle of a line.
     cut: bool = false
-    /// The first number to try for a name that was taken before.
     next: Map<str, u64> = Map.new()
 }
 
-/// Where a file went, and the number that its name got there.
 priv struct Landing { path: str, number: u64 }
 
-/// Writes `line` to the log.
 priv fn note(mut w: Work, line: Line) needs { Log } fails { LogFailed } {
     if w.start.take() is .Some(first) {
         if first is .Run { .. } { Log.start()? }
@@ -35,8 +30,6 @@ priv fn end(w: Work) needs { Log } {
     match (try Log.add(text_of(.Done))) { .Ok(_) | .Err(_) => () }
 }
 
-/// Moves the file `from` into the folder `dir` as `name`, or as the first numbered name from
-/// `first` on that is free. `line` says what to log for a move to a path.
 priv fn place(mut w: Work, from: str, dir: str, name: str, first: u64, line: str -> Line) -> Result<Landing, Refused> needs { Files, Log } fails { LogFailed } {
     let wish = under(dir, name)
     let root = w.tree.root.clone()
@@ -59,7 +52,6 @@ priv fn place(mut w: Work, from: str, dir: str, name: str, first: u64, line: str
     }
 }
 
-/// Counts a file that stays where it is.
 priv fn miss(mut report: Report, why: Refused) {
     report.failed += 1
     if report.why is .None { report.why = .Some(why) }

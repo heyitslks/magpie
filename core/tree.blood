@@ -14,7 +14,6 @@ priv fn is_whole(root: str) -> bool { if windows(root) { std.path.is_fully_quali
 /// a name can hold neither of these two.
 priv fn is_inside(root: str, path: str) -> bool { !windows(root) || !(path.contains("\\") || path.contains(":")) }
 
-/// The path for the disk of `path` below `root`. An empty `path` stands for `root` itself.
 priv fn full(root: str, path: str) -> str {
     if windows(root) { std.path.join_in(.Windows, root, path.replace("/", "\\")) } else { std.path.join(root, path) }
 }
@@ -32,14 +31,12 @@ priv struct Tree {
     identified: Set<str> = Set.new()
 }
 
-/// Lists the folder `dir`, unless that is done already.
 priv fn look_into(mut t: Tree, dir: str) needs { Files } fails { Refused } {
     if t.listed.contains(dir) { return }
     for entry in Files.list(full(t.root, dir))?.entries { t.kinds.insert(under(dir, entry.name), entry.kind) }
     let _ = t.listed.insert(dir.clone())
 }
 
-/// What has the name `path`, or `None` if nothing has.
 priv fn kind_at(mut t: Tree, path: str) -> Option<Kind> needs { Files } fails { Refused } {
     let (dir, _) = parted(path)
     look_into(mut t, dir)?
@@ -58,7 +55,6 @@ priv fn kind_at(mut t: Tree, path: str) -> Option<Kind> needs { Files } fails { 
     .Some(t.identities.get_cloned((id.volume, id.low, id.high)) ?? .Special)
 }
 
-/// The folders on the way to `dir`, and `dir`, that are not known to be real, from the top down.
 priv fn unsure(t: Tree, dir: str) -> Vec<str> {
     let out: Vec<str> = []
     let part = dir.clone()
@@ -70,7 +66,6 @@ priv fn unsure(t: Tree, dir: str) -> Vec<str> {
     out
 }
 
-/// Whether `dir` is a folder, and so is every folder on the way to it.
 priv fn is_real(mut t: Tree, dir: str) -> bool needs { Files } fails { Refused } {
     for part in unsure(t, dir) {
         if !(kind_at(mut t, part)? is .Some(.Folder)) { return false }
@@ -79,7 +74,6 @@ priv fn is_real(mut t: Tree, dir: str) -> bool needs { Files } fails { Refused }
     true
 }
 
-/// Makes the folder `dir` again, and those on the way to it, where they are gone.
 priv fn restore(mut t: Tree, dir: str) needs { Files } fails { Refused } {
     for part in unsure(t, dir) {
         match kind_at(mut t, part)? {
@@ -93,7 +87,6 @@ priv fn restore(mut t: Tree, dir: str) needs { Files } fails { Refused } {
     }
 }
 
-/// Removes the folder `dir` if it is empty, and leaves anything else that has its name.
 priv fn drop_folder(mut t: Tree, dir: str) needs { Files } {
     if !((try kind_at(mut t, dir)) is .Ok(.Some(.Folder))) || (try Files.remove_folder(full(t.root, dir))) is .Err(_) { return }
     let _ = t.kinds.remove(dir)

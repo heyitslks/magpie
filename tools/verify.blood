@@ -38,7 +38,6 @@ fn verify(version: str, dir: str, root: Option<str>) needs { std.sys.Fs, std.sys
     say("ok    cosign signature of SHA256SUMS")
 }
 
-/// The archives that SHA256SUMS lists, one for each platform, after checking their sums.
 priv fn checked_sums(release: str, dir: str) -> Vec<str> needs { std.sys.Fs } fails { Stop } {
     let archives: Vec<str> = []
     for line in lines(read("$dir/SHA256SUMS")?) {
@@ -59,8 +58,6 @@ priv fn checked_sums(release: str, dir: str) -> Vec<str> needs { std.sys.Fs } fa
     archives
 }
 
-/// Checks one attestation of a file. It must come from `build.yml` in this repository, run for a
-/// push to main on a runner of GitHub.
 priv fn attested(file: str, bundle: str, more: Vec<str>, root: Option<str>) needs { std.sys.Process } fails { Stop } {
     let args: Vec<str> = [
         "attestation", "verify", file.clone(), "--repo", REPOSITORY.clone(), "--signer-workflow", WORKFLOW.clone(),

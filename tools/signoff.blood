@@ -3,8 +3,6 @@
 
 namespace tools
 
-/// Checks that every commit in `base..head` has the line by which its author certifies the
-/// Developer Certificate of Origin. `git commit -s` writes it.
 fn signoff(base: str, head: str) needs { std.sys.Process, std.sys.Stdio } fails { Stop } {
     // A commit can hold every byte but NUL, so no name or subject can pass for another field.
     let format = "--format=%h%x00%an%x00%ae%x00%s%x00%(trailers:key=Signed-off-by,valueonly)%x00"

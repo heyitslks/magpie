@@ -3,7 +3,6 @@
 
 namespace magpie
 
-/// A window without a screen, and every message that it sent.
 struct Bench { scene: ui.Scene<Msg>, shell: ui.Window, s: State, sent: Vec<Msg> }
 
 priv fn bench(s: State, w: f32 = 480.0, h: f32 = 640.0) -> Bench {
@@ -26,7 +25,6 @@ priv fn Bench.press(mut b: Bench, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
     b.step()
 }
 
-/// Presses `key` as the system reports it, `repeat` while it is held down.
 priv fn Bench.key_event(mut b: Bench, key: i32, repeat: bool) needs { ui.WindowHost } {
     let app = (b.s.clone(), std.mem.take(mut b.sent))
     let ev = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: if repeat { ui.engine.MOD_REPEAT } else { 0 }, a: key, b: 0, t_ns: 1 }
@@ -38,7 +36,6 @@ priv fn Bench.key_event(mut b: Bench, key: i32, repeat: bool) needs { ui.WindowH
     b.step()
 }
 
-/// Clicks into the middle of the control `id`.
 priv fn Bench.click(mut b: Bench, id: ui.Id) {
     let r = b.scene.rect_of(id) ?? ui.Rect.zero()
     let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
@@ -53,7 +50,6 @@ priv fn Bench.click(mut b: Bench, id: ui.Id) {
     b.step()
 }
 
-/// What a screen reader says from top to bottom, without the boxes around it.
 priv fn Bench.said(b: Bench) -> Vec<str> {
     let out: Vec<str> = []
     for id in b.scene.slab.shown.id {
@@ -63,7 +59,6 @@ priv fn Bench.said(b: Bench) -> Vec<str> {
     out
 }
 
-/// The end of what the picture `name` says must be `footer`, in both looks.
 priv fn check_footer(name: str, footer: Vec<str>) needs { std.test.Asserts } fails { std.NotFound } {
     for look in [Look.Light, .Dark] {
         let s = gallery.state_of(name)?

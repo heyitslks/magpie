@@ -5,7 +5,6 @@ namespace magpie
 
 @derive(Copy, Eq)
 pub enum Emphasis {
-    /// 32 high, for the folder block.
     Small
     Quiet
     Strong
@@ -28,12 +27,10 @@ priv fn Emphasis.font(e: Emphasis) -> ui.Font {
     }
 }
 
-/// How wide `button` will be.
 pub fn button_width(mut v: ui.View<Msg>, label: str, emphasis: Emphasis) -> f32 {
     v.measure_text(label, emphasis.font()) + 2.0 * emphasis.side()
 }
 
-/// A button for `what`. It is switched off while the state does not allow that.
 pub fn button(mut v: ui.View<Msg>, paint: Paint, s: State, key: str, label: str, emphasis: Emphasis, what: Action) {
     let on = s.allows(what)
     let p = if on { paint.clone() } else { paint.off() }
@@ -58,7 +55,6 @@ pub fn button(mut v: ui.View<Msg>, paint: Paint, s: State, key: str, label: str,
     if !on { v.describe(ui.DISABLED, "") }
 }
 
-/// A checkbox for `what`, like `button`. Its row is taller than its text, so that it is easy to hit.
 pub fn checkbox(mut v: ui.View<Msg>, paint: Paint, s: State, key: str, label: str, checked: bool, what: Action) {
     let on = s.allows(what)
     let p = if on { paint.clone() } else { paint.off() }
@@ -106,7 +102,6 @@ priv fn press_once(mut v: ui.View<Msg>) {
     v.on_input { move e => if e.kind is .Key { key: .Enter | .Space, repeat: true } { .Take } else { .Pass } }
 }
 
-/// How far a run is, from 0 to 1. The words above it say the same, so a screen reader skips it.
 pub fn progress(mut v: ui.View<Msg>, p: Paint, key: str, part: f32) {
     let done = ui.clamp01(part)
     let track = v.style(ui.Style { radius: 3.0, bg: .Some(p.hairline), clip_children: true })
@@ -114,7 +109,6 @@ pub fn progress(mut v: ui.View<Msg>, p: Paint, key: str, part: f32) {
     share(mut v, key, ui.Box { h: .Fixed { pt: 6.0 }, style: track }, done, 0.0, fill)
 }
 
-/// A bar that takes `part` of the width of `b`, at least `least` points.
 pub fn share(mut v: ui.View<Msg>, key: str, b: ui.Box, part: f32, least: f32, fill: ui.StyleId) {
     let tracks: Vec<ui.GridTrack> = if part <= 0.0 {
         [.Fixed { pt: 0.0 }, .Fr { n: 1.0 }]

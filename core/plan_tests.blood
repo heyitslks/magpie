@@ -3,7 +3,6 @@
 
 namespace core
 
-/// Where a plan takes the files, as `from > folder`.
 priv fn routes(p: Plan) -> Vec<str> { ["${m.from} > ${m.folder}" for m in p.moves] }
 
 priv fn assert_folder(name: str, folder: str) needs { std.test.Asserts } fails { Refused } {

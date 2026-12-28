@@ -5,7 +5,6 @@
 /// the folder of the run, and a log that magpie cannot read moves nothing.
 namespace fuzz
 
-/// What can be on the disk before a run. A path that ends in `/` is a folder.
 priv const PATHS: [str; 20] = [
     "a.png", "b.png", "c.JPG", "README", "png", "other", "jpg", "Other", "in/a.png", "in/README", "in/deep/a.png", "png/a.png",
     "png/a (1).png", "x.tar.gz", ".hidden", "Mr. Smith", "a.con", "\u{e9}.\u{e9}", "empty/", "in/png/",
@@ -16,13 +15,10 @@ priv const MAX_EDITS: u64 = 16
 
 priv struct Thing { name: str, kind: core.Kind, number: u64 }
 
-/// A disk and a log in memory.
 priv struct Disk {
     root: str
     slash: str
-    /// `PNG` and `png` are one name.
     folds: bool
-    /// By path, and in small letters where the disk folds.
     things: Map<str, Thing> = Map.new()
     next: u64 = 1
     log: Option<str> = .None
@@ -69,7 +65,6 @@ pub fn run_input(input: [u8]) -> i32 {
     1
 }
 
-/// Undoes what the log says, and checks what that did.
 priv fn check(shared: std.sync.Shared<std.sync.Mutex<Disk>>, edited: bool, before: Vec<str>) needs { core.Files, core.Log } {
     let known = try core.last_run()
     let readable = known is .Ok(_)
@@ -98,7 +93,6 @@ priv fn Disk.above(d: Disk, path: str) -> str {
     key[..std.text.rfind(key, "/") ?? 0].clone()
 }
 
-/// Puts something at a path below the root, and the folders on the way to it.
 priv fn Disk.put(mut d: Disk, path: str) {
     let parts = std.text.split(path, "/")
     let full = d.root.clone()
@@ -116,7 +110,6 @@ priv fn Disk.put(mut d: Disk, path: str) {
     }
 }
 
-/// Everything on the disk, and what it really is.
 priv fn Disk.tree(d: Disk) -> Vec<str> {
     let out: Vec<str> = []
     // A folder that a run removed and an undo made again is as good as the old one.
@@ -125,7 +118,6 @@ priv fn Disk.tree(d: Disk) -> Vec<str> {
     out
 }
 
-/// One thing that a crash, another program or a person can do between a run and its undo.
 priv fn Disk.edit(mut d: Disk, what: u8, place: u64, byte: u8, rest: [u8]) {
     let bytes = std.bytes.of_str(d.log ?? "")
     let at = place % (bytes.len() + 1)
@@ -145,11 +137,9 @@ priv fn Disk.edit(mut d: Disk, what: u8, place: u64, byte: u8, rest: [u8]) {
             return
         },
     }
-    // The program that reads the log takes only valid text.
     d.log = .Some(std.text.from_utf8_lossy(bytes))
 }
 
-/// Notes a path that leads out of the folder of the run, and gives its key.
 priv fn Disk.reach(mut d: Disk, path: str) -> str {
     let fence = d.key(d.fence)
     let key = d.key(path)
@@ -203,7 +193,6 @@ priv fn Disk.remove_folder(mut d: Disk, path: str) fails { core.Refused } {
     d.changes += 1
 }
 
-/// The last name of a path.
 priv fn name_in(path: str) -> str {
     let plain = path.replace("\\", "/")
     plain[(std.text.rfind(plain, "/") ?? 0) + 1..].clone()

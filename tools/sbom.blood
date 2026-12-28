@@ -3,8 +3,6 @@
 
 namespace tools
 
-/// An SPDX 2.3 document, with the fields that the format requires and those that a scanner of
-/// vulnerabilities uses.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 struct Sbom {
@@ -57,8 +55,6 @@ struct Locked { name: str, commit: str, path: str, deps: Vec<str> }
 priv const EVERYWHERE: str = "In the programs for every system."
 priv const LINUX_ONLY: str = "Only in the programs for Linux."
 
-/// Writes the SBOM of a release: every package in the programs, at the version that package.lock
-/// names, and the Rust code in the programs for Linux.
 fn sbom(version: str, out: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let number = number_of(version)?
     let blood = toolchain(read("workspace.blood")?)?

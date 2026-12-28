@@ -5,17 +5,14 @@ namespace magpie
 
 pub const USAGE: str = "usage: magpie [--version] [FOLDER]"
 
-/// What the command line asks for.
 @derive(Eq, Show)
 pub enum Start {
     Version
     /// `picture` means that nobody is there: the window is drawn into a file and closes itself.
     Window { folder: Option<str>, picture: bool }
-    /// Something in the command line has no meaning.
     Wrong { arg: str }
 }
 
-/// Reads the arguments after the program's name.
 pub fn Start.read(args: Vec<str>) -> Start {
     let folder: Option<str> = .None
     let picture = false

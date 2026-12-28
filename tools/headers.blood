@@ -3,9 +3,6 @@
 
 namespace tools
 
-/// Checks that every source file starts with the copyright line and the license line, or adds
-/// them. A source file is a tracked `.blood`, `.c`, `.h`, `.m`, `.sh` or `.yml` file, or one that starts
-/// with a shebang.
 fn headers(fix: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Stop } {
     let missing: Vec<str> = []
     // Without -z, git writes a name with other than ASCII letters in quotes and with codes.
@@ -16,7 +13,6 @@ fn headers(fix: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails
         if !(std.sys.Fs.exists(path) ?? false) { continue }
         let text = match (try read(path)) {
             .Ok(text) => text,
-            // A picture is not text, and it cannot hold the lines.
             .Err(e) => if mark_of(path) is .Some(_) { fail e } else { continue },
         }
         let .Some(fixed) = with_header(path, text) else { continue }
@@ -29,7 +25,6 @@ fn headers(fix: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails
     say("$list\nadded the lines to these files")
 }
 
-/// The file with the two lines, or `None` if it has them or needs none.
 fn with_header(path: str, text: str) -> Option<str> {
     let script = text.starts_with("#!")
     let .Some(mark) = (if script { Option.Some("#") } else { mark_of(path) }) else { return .None }
@@ -41,7 +36,6 @@ fn with_header(path: str, text: str) -> Option<str> {
     .Some("${text[0..first]}$header\n$rest")
 }
 
-/// What starts a comment in a source file with this name, or `None` for a file of another kind.
 priv fn mark_of(path: str) -> Option<str> {
     if [".blood", ".c", ".h", ".m"].any({ end => path.ends_with(end) }) { return .Some("//") }
     if [".yml", ".sh"].any({ end => path.ends_with(end) }) { .Some("#") } else { .None }

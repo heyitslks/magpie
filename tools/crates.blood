@@ -3,13 +3,10 @@
 
 namespace tools
 
-/// Where the version of wgpu-native and the checksums of its archives are, for the builds and for
-/// this tool.
 const ACTION: str = ".github/actions/blood/action.yml"
 const CRATES: str = "tools/wgpu.crates"
 const CRATE_NOTICES: str = "tools/wgpu.NOTICES"
 
-/// A Rust crate whose code is in the library, at the version and checksum of crates.io.
 @derive(Eq, Show)
 struct Crate { name: str, version: str, sum: str, license: str = "" }
 
@@ -117,7 +114,6 @@ priv const BSD_3_CLAUSE: str = """
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     """
 
-/// What `CRATES` says about the Rust code in the Linux programs.
 struct RustCode { wgpu: str, rust: str, commit: str, crates: Vec<Crate> }
 
 fn rust_code(text: str) -> RustCode fails { Stop } {
@@ -134,7 +130,6 @@ fn rust_code(text: str) -> RustCode fails { Stop } {
     out
 }
 
-/// The version of wgpu-native that `ACTION` installs.
 fn pinned_wgpu(action: str) -> str fails { Stop } {
     for line in lines(action) {
         if line.trim().starts_with("WGPU_VERSION: ") { return line.trim()["WGPU_VERSION: ".len()..].clone() }
@@ -142,7 +137,6 @@ fn pinned_wgpu(action: str) -> str fails { Stop } {
     fail Stop { why: "$ACTION names no WGPU_VERSION" }
 }
 
-/// The static library for one machine, from the archive that the builds use too.
 priv fn downloaded_library(folder: str, version: str, machine: str, action: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process } fails { Stop } {
     let archive = "$folder/$machine.zip"
     let _ = run("curl", ["-fsSL", "--retry", "3", "-o", archive.clone(), "https://github.com/gfx-rs/wgpu-native/releases/download/v$version/wgpu-linux-$machine-release.zip"])?
@@ -159,7 +153,6 @@ priv fn fetched(folder: str, url: str) -> str needs { std.sys.Fs, std.sys.Proces
     read("$folder/fetched")?
 }
 
-/// The names of the crates whose code a static library holds, with `_` for `-`.
 fn crates_in(library: [u8]) -> Vec<str> fails { Stop } {
     let .Some(archive) = binfmt.parse_ar(library) else { fail Stop { why: "the library is no archive" } }
     let names: Vec<str> = []
@@ -181,7 +174,6 @@ fn rust_of(library: [u8]) -> str fails { Stop } {
     std.bytes.to_str(library[from..from + 40]) ?? fail Stop { why: "the library does not say which Rust compiled it" }
 }
 
-/// The crates in the output of `cargo tree`, but for wgpu-native itself, which has no checksum.
 fn in_tree(tree: str, lock: Vec<Pinned>) -> Vec<Crate> fails { Stop } {
     let out: Vec<Crate> = []
     for line in lines(tree) {
@@ -197,7 +189,6 @@ fn in_tree(tree: str, lock: Vec<Pinned>) -> Vec<Crate> fails { Stop } {
     out
 }
 
-/// The crates from crates.io that a package of a lock file needs, directly or not.
 fn needed_by(root: str, lock: Vec<Pinned>) -> Vec<Crate> {
     let names: Vec<str> = [root.clone()]
     let next: u64 = 0
@@ -229,8 +220,6 @@ fn cargo_lock(text: str) -> Vec<Pinned> {
     out
 }
 
-/// Downloads every crate, checks it, and gives the license texts in it. It also fills in what each
-/// crate says its license is.
 priv fn crate_texts(folder: str, mut all: Vec<Crate>) -> str needs { std.sys.Fs, std.sys.Process } fails { Stop } {
     let args: Vec<str> = ["-fsSL", "--retry", "3", "--parallel", "--output-dir", folder.clone(), "--remote-name-all"]
     for c in all { args.push("https://static.crates.io/crates/${c.name}/${c.name}-${c.version}.crate") }
@@ -266,13 +255,11 @@ priv fn crate_texts(folder: str, mut all: Vec<Crate>) -> str needs { std.sys.Fs,
     out
 }
 
-/// A field of a manifest that holds one text on one line.
 priv fn field_of(manifest: str, name: str) -> str {
     for line in lines(manifest) { if line.starts_with("$name = \"") { return std.text.split(line, "\"")[1].clone() } }
     ""
 }
 
-/// The files of a crate, by their paths in it.
 priv fn unpacked(packed: [u8]) -> Vec<Item> fails { Stop } {
     let .Ok(plain) = (try std.compress.gzip.decompress(packed, 1 << 30)) else { fail Stop { why: "a crate is no gzip archive" } }
     let done = try {

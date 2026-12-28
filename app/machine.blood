@@ -3,7 +3,6 @@
 
 namespace magpie
 
-/// The desktop of this machine.
 pub layer Desktop.Live: Desktop needs { std.sys.Env, MacDesktop, WindowsDesktop, LinuxDesktop } {
     let bus: Option<str> = bus_address()
 

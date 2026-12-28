@@ -3,7 +3,6 @@
 
 namespace tools
 
-/// Some bytes, with long runs of the same one, as in a program.
 fn some_bytes(mut t: std.Tape) -> Vec<u8> {
     let out: Vec<u8> = []
     for _ in 0..t.pick(6) {
@@ -99,7 +98,6 @@ test "a file that is no source file needs no header" {
     assert with_header("README.md", "# magpie\n") is .None
 }
 
-/// What `git log` prints for one commit.
 fn commit(name: str, subject: str, trailers: str) -> str {
     "abc\0$name\0$name@example.com\0$subject\0$trailers\0\n"
 }
@@ -213,10 +211,8 @@ test "a lock file gives the crates that a package needs, with their checksums" {
     assert (try in_tree("gimli v0.32.4\n", cargo_lock(LOCK))) is .Err(_)
 }
 
-/// A field of the header of a part, which has a fixed width.
 fn padded(text: str, width: u64) -> str { "$text${" ".repeat(width - text.len())}" }
 
-/// A static library with empty parts of these names.
 fn some_library(names: Vec<str>) -> Vec<u8> {
     // A name of more than 15 letters is in a table, and the part says where.
     let table = std.text.join(["$name/\n" for name in names], "")
@@ -253,7 +249,6 @@ test "a program that calls a network function or starts another program is refus
 }
 
 test "what a program needs is read from its file" {
-    // On Windows, `build` reads magpie itself, and stops if it cannot.
     if std.os.target() is .Windows { return }
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         in_folder { folder =>

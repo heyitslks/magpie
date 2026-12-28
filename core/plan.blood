@@ -13,7 +13,6 @@ priv const BUNDLES: [str; 57] = [
     "xcodeproj", "xcworkspace", "xpc",
 ]
 
-/// A folder that the search has yet to look into.
 priv struct Stop { path: str, id: Identity }
 
 /// Looks through `root` and decides what a run would do. `root` must be a whole path to a folder,
@@ -78,7 +77,6 @@ priv fn is_bundle(name: str) -> bool {
     BUNDLES.any({ bundle => bundle == kind })
 }
 
-/// Whether the folder at `path` holds what makes it a bundle, whatever its name says.
 priv fn holds_bundle(root: str, path: str, listing: Listing) -> bool needs { Files } {
     listing.entries.any({ entry => entry.name == "Contents" }) && (try Files.identity(full(root, "$path/Contents/Info.plist"))) is .Ok(_)
 }

@@ -5,14 +5,12 @@ namespace magpie
 
 priv const SIDE: f32 = 24.0
 
-/// The height of a row of the list.
 pub const ROW: f32 = 36.0
 
 /// How much of the top of the window the system draws its own buttons over. On the Mac `ui` gives
 /// the title bar to the program; elsewhere it is outside of the window.
 pub fn title_bar() -> f32 { if std.os.macos() { 32.0 } else { 0.0 } }
 
-/// Draws `s` under a title bar of `top` points.
 pub fn draw(s: State, top: f32, mut v: ui.View<Msg>) {
     let p = s.look.paint()
     v.key(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true }, .Do { what: .Choose })
@@ -110,7 +108,6 @@ priv fn footer(mut v: ui.View<Msg>, p: Paint, s: State, f: Footer) {
     }
 }
 
-/// The window itself, 480 by 640 points under a title bar of `top` points.
 pub fn window(s: State, top: f32, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     let kind: ui.app.WindowKind = .Standard {
         initial_size: ui.app.Size { w: 480.0, h: 640.0 + top }

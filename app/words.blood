@@ -1,7 +1,6 @@
 // Copyright the magpie contributors.
 // SPDX-License-Identifier: Apache-2.0
 
-/// Every word that the window says.
 namespace magpie.words
 
 pub const CHOOSE_TITLE: str = "Choose a folder to sort"
@@ -24,7 +23,6 @@ pub const CHANGED_WHY: str = "Another magpie was at work, so nothing was moved"
 pub const NO_LOG: str = "The last run can't be undone"
 pub const NO_WINDOW: str = "magpie: the window did not open. Is there a screen and a graphics driver?"
 
-/// `n` with a comma between the thousands.
 pub fn number(n: u64) -> str {
     let digits = "$n"
     let out = ""
@@ -39,17 +37,14 @@ priv fn counted(n: u64, one: str, many: str) -> str { "${number(n)} ${if n == 1 
 
 pub fn files(n: u64) -> str { counted(n, "file", "files") }
 
-/// The last part of a path, or all of it for the root of a drive.
 pub fn name_of(path: str) -> str {
     try { std.path.file_name_in(std.path.host_flavor(), path)? } catch { NotFound {} => path.clone() }
 }
 
-/// What Undo would take back. Without a file it is the folders that magpie made.
 pub fn last_run(n: u64, root: str) -> str {
     "Last run: ${if n == 0 { "only new folders" } else { files(n) }} in ${name_of(root)}"
 }
 
-/// When a run was, seen from `now`: "Today at 14:32".
 pub fn when(at: std.time.DateTime, now: std.time.DateTime) -> str {
     let time = std.time.format_civil(at, "%H:%M")
     let days = std.time.days_from_civil(now.date) - std.time.days_from_civil(at.date)
@@ -74,7 +69,6 @@ pub fn preview(n: u64, folders: u64) -> str {
     "${files(n)} into ${counted(folders, "folder", "folders")}"
 }
 
-/// What a run leaves alone, one sentence a line.
 pub fn skipped(s: core.Skipped) -> Vec<str> {
     let parts: Vec<str> = []
     if s.hidden > 0 { parts.push(counted(s.hidden, "hidden file", "hidden files")) }
@@ -112,7 +106,6 @@ pub fn sorted(r: core.Report, planned: u64) -> str {
     "${number(r.moved)} of ${files(planned)} sorted"
 }
 
-/// What else there is to say about a run that sorted, one sentence a line.
 pub fn sorted_facts(r: core.Report) -> Vec<str> {
     let out: Vec<str> = []
     if r.stopped { out.push("You stopped it, so the rest is where it was") }
@@ -121,7 +114,6 @@ pub fn sorted_facts(r: core.Report) -> Vec<str> {
     out
 }
 
-/// What there is to say about a run that put `root` back, one sentence a line.
 pub fn put_back(r: core.Report, root: str) -> Vec<str> {
     let out: Vec<str> = []
     if r.moved > 0 {
@@ -154,7 +146,6 @@ priv fn reason(why: core.Refused) -> str {
     }
 }
 
-/// Why a folder did not open.
 pub fn closed(why: core.Refused) -> str {
     match why {
         .Gone => "It is not there"
@@ -164,8 +155,6 @@ pub fn closed(why: core.Refused) -> str {
     }
 }
 
-/// What to say when the log failed a run. A log that is damaged fails an undo before it moves
-/// anything.
 pub fn halted(why: core.Refused) -> str {
     let what = if is_damaged(why) {
         "Nothing was moved, because the log of the last run can't be read"
@@ -175,7 +164,6 @@ pub fn halted(why: core.Refused) -> str {
     "$what: ${log_reason(why)}"
 }
 
-/// Why the log of an earlier run can't be read.
 pub fn no_log(why: core.Refused) -> str { "Its log can't be read: ${log_reason(why)}" }
 
 /// Whether `why` is that of `core.DAMAGED`, whose code no system uses.

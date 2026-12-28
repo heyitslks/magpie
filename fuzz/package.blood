@@ -1,4 +1,3 @@
-/// The target that libFuzzer runs. `.clusterfuzzlite` builds it.
 Package {
     name: "fuzz"
     caps: []

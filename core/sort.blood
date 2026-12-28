@@ -42,8 +42,6 @@ priv fn in_order(moves: Vec<Planned>) -> Vec<u64> {
     order
 }
 
-/// Moves one file, and says which number its name got. `folders` holds the folders that were
-/// needed so far, and why those that cannot be used refuse.
 priv fn carry(mut w: Work, mut folders: Map<str, Option<Refused>>, m: Planned) -> Result<u64, Refused> needs { Files, Log } fails { LogFailed } {
     if !is_below(m.from) || !is_name(m.folder) || !is_name(m.name) { return .Err(.Gone) }
     let id = match (try file_at(mut w.tree, m.from)) { .Ok(id) => id, .Err(why) => return .Err(why) }
@@ -81,8 +79,6 @@ priv fn open_folder(mut w: Work, name: str) -> Option<Refused> needs { Files, Lo
     .None
 }
 
-/// Whether the folder `name` is there and can be used. It fails if it cannot, or if something else
-/// has the name.
 priv fn has_folder(mut t: Tree, name: str) -> bool needs { Files } fails { Refused } {
     let .Some(kind) = kind_at(mut t, name)? else { return false }
     if !(kind is .Folder) { fail .Taken }

@@ -6,20 +6,16 @@
 /// that could drift from the program: its steps are `sort` and `undo` themselves.
 namespace core
 
-/// What magpie, dead or alive, leaves behind for its next start.
 @derive(Eq, Hash)
 priv struct Scene {
-    /// Path, token, identity, and whether it is a folder.
     things: Vec<(str, u64, u64, bool)>
     log: Option<str>
     theirs: Vec<(u64, str)>
-    /// How many more crashes and files of others there can be.
     crashes: u64
     strangers: u64
     last: Last = .Nothing
 }
 
-/// How the last step ended.
 @derive(Copy, Eq, Hash, Show)
 priv enum Last { Nothing, Died, Ran, Undone { failed: u64 }, Unreadable }
 
@@ -27,15 +23,11 @@ priv enum Last { Nothing, Died, Ran, Undone { failed: u64 }, Unreadable }
 priv enum Act {
     Sort,
     Undo,
-    /// The program starts and dies before a change.
     Crash { undo: bool, before: u64, cut: Cut },
-    /// Somebody else puts a file under one of the names in `CORNERS`.
     Block { name: u64 },
-    /// The same, just before a change of the program.
     Snatch { undo: bool, before: u64 },
 }
 
-/// The names that magpie wants at some point.
 priv const CORNERS: [str; 5] = ["png/a.png", "other/other", "a.png", "other (1)", "other"]
 
 @derive(Copy)
@@ -48,7 +40,6 @@ priv struct Protocol {
 
 priv const FILES: [str; 3] = ["a.png", "in/a.png", "other"]
 
-/// The world of a scene. The identities are new after every step on a disk where they change.
 priv fn world_of(m: Protocol, s: Scene) -> World {
     let w = World.on(Manners { steady: m.steady })
     w.flaw = m.flaw
@@ -77,7 +68,6 @@ priv fn start_of(m: Protocol) -> Scene {
     scene_of(World.on(Manners { steady: m.steady }).with([path.clone() for path in FILES]), empty, .Nothing)
 }
 
-/// Runs the program once, from its start to its end or to its death.
 priv fn run(mut w: World, undo: bool) -> Last {
     if undo {
         match (try w.undo()) { .Ok(report) => .Undone(report.failed), .Err(why) => if why.why is .Other(0) { .Unreadable } else { .Died } }
@@ -170,7 +160,6 @@ test "no order of crashes and of files in the way loses a file, where identities
     judge(Protocol { steady: false, strangers: 2 }).assert_proved()
 }
 
-/// What the check says about one planted mistake.
 priv fn caught(flaw: Flaw, by: str) -> verify.BreakVerdict {
     verify.breaks("$flaw", judge(Protocol { steady: true, flaw }), op: .Some(by.clone()))
 }

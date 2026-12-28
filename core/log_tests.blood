@@ -1,10 +1,8 @@
 // Copyright the magpie contributors.
 // SPDX-License-Identifier: Apache-2.0
 
-/// The lines of the log, and what happens when they are not what magpie wrote.
 namespace core
 
-/// Two files sorted into one new folder, and the log of it.
 priv fn after_a_run() -> World fails { Refused, LogFailed } {
     let w = World.on(Manners {}).with(["ä.png", "in/b.png"])
     let p = w.plan(true)?
@@ -31,7 +29,6 @@ test "the lines of a run and of an undo" {
     let lines = std.text.split(w.log ?? "", "\n")
     assert lines[5] == "{\"undo\":{\"happened\":true}}"
     assert lines[6] == "{\"back\":{\"step\":2,\"to\":\"in/b.png\",\"low\":4,\"high\":0}}" && lines[7] == "\"done\""
-    // Somebody takes the name between the look and the move.
     let w = World.on(Manners {}).with(["a.png"])
     let p = w.plan(false)?
     w.thief = .Some(5)
@@ -65,20 +62,16 @@ test "a log that is cut off anywhere still undoes the operations that it holds" 
 test "a log that magpie did not write moves nothing" {
     let (root, run) = (logged_root(), run_line())
     for bad in [
-        // Not a log, and a log of another format or root.
         "hello\nworld\n", "[]\n", "{}\n", MOVE, "\"failed\"\n",
         "{\"run\":{\"version\":2,\"root\":\"$root\",\"at\":0}}\n$MOVE", "{\"run\":{\"version\":1,\"root\":\"in\",\"at\":0}}\n$MOVE",
         "{\"run\":{\"version\":1,\"root\":\"\",\"at\":0}}\n$MOVE", "{\"run\":{\"version\":1,\"root\":\"$root\",\"at\":0,\"x\":1}}\n$MOVE",
-        // A damaged line before others.
         "$run{\"move\":{\"from\"\n$MOVE", "$run$MOVE{\"what\":1}\n", "$run$run$MOVE", "$run\"failed\"\n$MOVE", "$run$MOVE\"failed\"\n\"failed\"\n",
-        // Paths that lead out of the root, or that no program would write.
         "$run{\"move\":{\"from\":\"../a.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n",
         "$run{\"move\":{\"from\":\"a.png\",\"to\":\"/etc/hosts\",\"low\":2,\"high\":0}}\n",
         "$run{\"move\":{\"from\":\"in/../../a.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n",
         "$run{\"move\":{\"from\":\"a.png\",\"to\":\"png//a.png\",\"low\":2,\"high\":0}}\n",
         "$run{\"move\":{\"from\":\"\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n", "$run{\"make\":{\"folder\":\"in/png\"}}\n",
         "$run{\"move\":{\"from\":\"a\\u0000.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}\n", "$run{\"make\":{\"folder\":\"..\"}}\n",
-        // Steps that are not there, or that are done already.
         "$run$MOVE{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":1,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
         "$run$MOVE{\"undo\":{\"happened\":false}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
         "$run{\"make\":{\"folder\":\"png\"}}\n{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",

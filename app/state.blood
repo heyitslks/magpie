@@ -3,34 +3,26 @@
 
 namespace magpie
 
-/// What the user can do in the window.
 @derive(Copy, Eq, Show)
 pub enum Action { Choose, Subfolders, Sort, Undo, Stop }
 
-/// How far a key moves the list.
 @derive(Copy, Eq, Show)
 pub enum Step { Up, Down, PageUp, PageDown, Top, Bottom }
 
-/// The folder and the list that stay on screen while there is no plan.
 @derive(Eq, Show)
 pub struct Shown { pub root: str, pub groups: Vec<core.Group> }
 
-/// Why the folder is looked through again, for the words under the new preview.
 @derive(Eq, Show)
 pub enum News {
-    /// An undo is over.
     PutBack { root: str, report: core.Report }
     /// Another magpie has the log, so nothing moved.
     Busy
-    /// The log no longer holds the run that Undo was to take back, so nothing moved.
     Changed
 }
 
 @derive(Copy, Eq, Show)
 pub enum Refusal {
-    /// The folder holds the operating system.
     System
-    /// The folder did not open.
     Closed { why: core.Refused }
 }
 
@@ -40,23 +32,19 @@ pub enum Refusal {
 pub enum Phase {
     Start
     Looking { shown: Shown, ticket: u64, seen: u64, news: Option<News> }
-    /// Sort does this plan.
     Ready { plan: core.Plan, news: Option<News> }
     Sorting { shown: Shown, ticket: u64, done: u64, all: u64, stopping: bool }
     /// `of` is the folder of the run, which need not be the one on screen.
     Undoing { shown: Shown, of: str, ticket: u64, done: u64, all: u64, stopping: bool }
     Done { shown: Shown, all: u64, report: core.Report }
     Refused { root: str, why: Refusal, news: Option<News> }
-    /// The log failed, and with it the run.
     Halted { shown: Shown, why: core.Refused }
 }
 
-/// The run that Undo would take back.
 @derive(Eq, Show)
 pub enum Last {
     Unknown
     None
-    /// `at` is the local time, if the system knows it.
     Run { run: core.LastRun, at: Option<std.time.DateTime> }
     Unreadable { why: core.Refused }
 }
@@ -68,46 +56,36 @@ pub enum Dialog { Shut, Open, Failed { why: str } }
 pub struct State {
     pub system: core.System
     pub look: Look
-    /// The local time, if the system knows it.
     pub now: Option<std.time.DateTime> = .None
-    /// Somebody is asking the desktop for its look.
     pub glancing: bool = false
     pub subfolders: bool = false
     pub last: Last = .Unknown
     pub dialog: Dialog = .Shut
     pub phase: Phase = .Start
-    /// The last ticket that was given out.
     pub tickets: u64 = 0
     /// From when on the buttons of the footer work, by the clock of `update`.
     pub settled: u64 = 0
 }
 
 pub enum Msg {
-    /// The program was started with this folder.
     Given { folder: str }
     Do { what: Action }
     Picked { folder: Option<str> }
     NoDialog { why: str }
-    /// Time to look at what the worker has done.
     Poll
-    /// Time to ask the desktop for its look.
     Glance
     Seen { look: Look, now: Option<std.time.DateTime> }
-    /// The window has a new size.
     Resized
     Scroll { step: Step }
     Remembered { last: Last }
     Counted { ticket: u64, done: u64 }
     Found { ticket: u64, plan: Result<core.Plan, core.Refused> }
-    /// A sort or an undo is over, and `last` is what can be undone now.
     Ran { ticket: u64, report: Result<core.Report, core.LogFailed>, last: Last }
-    /// An undo did not start, because the log holds `last` and not the run that it was to take back.
     Changed { ticket: u64, last: Last }
 }
 
 /// What the worker does. It drops a job whose ticket is no longer wanted.
 pub enum Job {
-    /// Find out what can be undone. This is the first job of every session.
     Recall
     Look { ticket: u64, root: str, subfolders: bool }
     Sort { ticket: u64, plan: core.Plan }
@@ -115,20 +93,15 @@ pub enum Job {
     Undo { ticket: u64, run: core.LastRun }
 }
 
-/// What `update` wants done outside the state.
 pub enum Order {
     Pick
     Glance
     Scroll { step: Step }
-    /// Bring every answer that has come in, and the last number.
     Collect
-    /// No ticket is wanted from now on.
     Stop
-    /// Only the ticket of this job is wanted from now on.
     Work { job: Job }
 }
 
-/// The folder on screen.
 pub fn State.root(s: State) -> Option<str> {
     match s.phase {
         .Start => .None
@@ -146,7 +119,6 @@ pub fn State.groups(s: State) -> Vec<core.Group> {
     }
 }
 
-/// Why the folder on screen was looked through again, if it was.
 pub fn State.news(s: State) -> Option<News> {
     match s.phase {
         .Looking { news, .. } | .Ready { news, .. } | .Refused { news, .. } => news.clone()
@@ -154,10 +126,8 @@ pub fn State.news(s: State) -> Option<News> {
     }
 }
 
-/// Files are being moved.
 pub fn State.running(s: State) -> bool { s.phase is .Sorting { .. } | .Undoing { .. } }
 
-/// Somebody owes the window an answer.
 pub fn State.waiting(s: State) -> bool {
     s.running() || s.phase is .Looking { .. } || s.last is .Unknown || s.dialog is .Open || s.glancing
 }
@@ -258,7 +228,6 @@ priv fn Phase.counted(move p: Phase, ticket: u64, n: u64) -> Phase {
     }
 }
 
-/// Carries out what `allows` has let through.
 priv fn State.act(mut s: State, what: Action) -> Option<Order> {
     s.dialog = .Shut
     match what {
@@ -303,8 +272,6 @@ priv fn State.ticket(mut s: State) -> u64 {
     s.tickets
 }
 
-/// Leaves whatever is on screen and looks through `root`. `groups` stay in sight until the new ones
-/// are there.
 priv fn State.look_through(mut s: State, move root: str, move groups: Vec<core.Group>, move news: Option<News>) -> Order {
     if core.guarded(root, s.system) {
         s.phase = .Refused { root: move root, why: .System, news: move news }

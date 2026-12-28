@@ -3,12 +3,9 @@
 
 namespace core
 
-/// What a place guards.
 @derive(Copy)
 priv enum Guards {
-    /// The folder and everything below it.
     All,
-    /// The folder, but nothing below it: people keep files there.
     Itself,
     Nothing,
 }

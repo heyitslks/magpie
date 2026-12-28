@@ -21,7 +21,6 @@ pub fn main() -> u8 {
     }
 }
 
-/// Runs the window until the user closes it. False when it did not open.
 priv fn show(folder: Option<str>, picture: bool) -> bool
     needs { ui.WindowHost, std.tasks.Tasks, std.sys.Clock, std.sys.Fs, core.Files, core.Log, Desktop }
 {
@@ -65,8 +64,6 @@ priv fn system() -> core.System {
     if std.os.macos() { .Mac } else if std.os.target() is .Windows { .Windows } else { .Linux }
 }
 
-/// Gives `m` to the state and does what it orders, until nothing is left to do. The answer is how
-/// far the list has to move, which only the window itself can do.
 priv fn Wires.tell(w: Wires, mut s: State, move m: Msg) -> Option<Step> needs { Desktop, std.sys.Clock } {
     let step: Option<Step> = .None
     let left: Vec<Msg> = [move m]
@@ -90,7 +87,6 @@ priv fn Wires.tell(w: Wires, mut s: State, move m: Msg) -> Option<Step> needs { 
     step
 }
 
-/// Waits for every answer that is still to come, for a picture without a timer.
 priv fn Wires.settle(w: Wires, mut s: State) needs { Desktop, std.sys.Clock } {
     while s.waiting() {
         let .Ok(answer) = try w.answers.recv() else { return }

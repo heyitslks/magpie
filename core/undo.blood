@@ -70,7 +70,6 @@ pub fn undo(go: |u64, u64| -> bool) -> Report needs { Files, Log } fails { LogFa
         let done = report.moved + report.failed
         if !go(done, total) {
             report.stopped = true
-            // After the last file, only folders are left.
             if done < total { break }
         }
     }
@@ -100,7 +99,6 @@ priv fn took_place(past: Past, last: Line) -> bool needs { Files } fails { Refus
     new.low == low && new.high == high && !(old.low == low && old.high == high)
 }
 
-/// Moves the file `now`, which step `i` moved, back to `home`.
 priv fn put_back(mut w: Work, i: u64, now: str, home: str) -> Result<Landing, Refused> needs { Files, Log } fails { LogFailed } {
     let (dir, name) = parted(home)
     let found = try {

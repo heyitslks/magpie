@@ -5,10 +5,8 @@
 /// it has, and the world can stop before any change to either of them.
 namespace core
 
-/// How a disk treats names and identities.
 @derive(Copy, Eq, Show)
 struct Manners {
-    /// `PNG` and `png` are two names.
     cased: bool = true
     /// An identity survives a move and a restart. On exFAT, FAT and network drives it does not, and
     /// there a move first puts an empty file under the new name.
@@ -17,31 +15,22 @@ struct Manners {
 }
 
 struct Thing {
-    /// What the file or folder really is.
     token: u64
-    /// What `Files.identity` says about it.
     id: u64
     name: str
     kind: Kind
     hidden: bool
     volume: u64
-    /// The index of the folder that holds it, or `None` once it is gone.
     up: Option<u64>
     inside: Vec<u64>
-    /// Where a link leads.
     target: Option<u64>
-    /// Nobody may list this folder.
     shut: bool
 }
 
-/// What the last change leaves when the world stops in the middle of it.
 @derive(Copy, Eq, Show)
 enum Cut {
-    /// Nothing.
     Clean,
-    /// Half of a line, or the empty file of a move.
     Half,
-    /// A line without its line break.
     Unended,
 }
 
@@ -64,17 +53,13 @@ enum Flaw {
 struct World {
     manners: Manners = Manners {}
     things: Vec<Thing> = []
-    /// Where a name in a folder leads. The key is the index of the folder and the name.
     names: Map<str, u64> = Map.new()
     next: u64 = 1
     log: Option<str> = .None
-    /// The drive is not there.
     away: bool = false
-    /// The log cannot be written once it has this many bytes.
     room: u64 = 0xFFFF_FFFF
     /// The log got a line that a reader could take for two, or cut in the middle of a character.
     unsafe_line: bool = false
-    /// How many calls the disk heard, and how many changes the disk and the log made.
     calls: u64 = 0
     changes: u64 = 0
     /// The world stops before the change with this number, and nothing changes after that.
@@ -86,9 +71,7 @@ struct World {
     /// What they put where magpie is about to make a folder. Anywhere else it is a file.
     thief_makes: Kind = .File
     flaw: Flaw = .None
-    /// The line that the flaw `LateLine` holds back.
     late: Option<str> = .None
-    /// The things of somebody else, and where they are.
     theirs: Vec<(u64, str)> = []
 }
 
@@ -101,12 +84,10 @@ fn World.on(manners: Manners) -> World {
     w
 }
 
-/// `name` as the disk compares it with others.
 fn World.spelled(w: World, name: str) -> str { if w.manners.cased { name.clone() } else { std.text.lower(name) } }
 
 fn World.key(w: World, folder: u64, name: str) -> str { "$folder/${w.spelled(name)}" }
 
-/// Puts something new into the folder with index `up`, and says its index.
 fn World.add(mut w: World, up: Option<u64>, name: str, kind: Kind) -> u64 {
     let at = w.things.len()
     let volume: u64 = if up is .Some(i) { w.things[i].volume } else { 1 }
@@ -119,8 +100,6 @@ fn World.add(mut w: World, up: Option<u64>, name: str, kind: Kind) -> u64 {
     at
 }
 
-/// The index of what has the path `path` below the root. A link in the middle is followed, as every
-/// system does.
 fn World.find(w: World, path: str) -> Option<u64> {
     let root = w.root()
     if w.away { return .None }
@@ -142,8 +121,6 @@ fn World.find(w: World, path: str) -> Option<u64> {
     .Some(at)
 }
 
-/// Makes the files at these paths below the root, and the folders they need. A path that ends in
-/// `/` is a folder.
 fn World.with(move w: World, paths: [str]) -> World {
     for path in paths {
         let at: u64 = 0
@@ -161,7 +138,6 @@ fn World.with(move w: World, paths: [str]) -> World {
 
 fn World.at(w: World, path: str) -> u64 { w.find("${w.root()}/$path") ?? 0 }
 
-/// What the user does behind the back of magpie.
 fn World.delete(mut w: World, path: str) { w.leave(w.at(path)) }
 
 fn World.link(mut w: World, name: str, to: str) {
@@ -169,11 +145,9 @@ fn World.link(mut w: World, name: str, to: str) {
     w.things[link].target = .Some(w.at(to))
 }
 
-/// What stands below the root, and what it really is.
 @derive(Eq, Show)
 struct Spot { path: str, token: u64, kind: Kind }
 
-/// Everything below the root, in the order of the paths.
 fn World.tree(w: World) -> Vec<Spot> {
     let out: Vec<Spot> = []
     for i in 1..w.things.len() {
@@ -214,14 +188,12 @@ fn World.is_back(w: World, before: Vec<Spot>) -> bool {
     now.all({ spot => !where_now.contains(spot.token) || husks.any({ husk => husk.starts_with("${spot.path}/") }) })
 }
 
-/// The world will stop before the change with this number, counted from now.
 fn World.stop_after(mut w: World, stop: (u64, Cut)) {
     w.changes = 0
     w.stop = .Some(stop.0)
     w.cut = stop.1
 }
 
-/// The world goes on after it stopped: the program is gone, and the drive was mounted again.
 fn World.restart(mut w: World) {
     w.stop = .None
     w.dead = false
@@ -237,14 +209,12 @@ fn World.restart(mut w: World) {
     }
 }
 
-/// Whether the next change can happen.
 priv fn World.turns(mut w: World) -> bool {
     w.dead = w.dead || w.stop == .Some(w.changes)
     if !w.dead { w.changes += 1 }
     !w.dead
 }
 
-/// Whether the world stops in the middle of the next change.
 priv fn World.dies(w: World) -> bool { !w.dead && w.stop == .Some(w.changes) }
 
 priv fn World.list(mut w: World, folder: str) -> Listing fails { Refused } {
@@ -262,7 +232,6 @@ priv fn World.identity(mut w: World, path: str) -> Identity fails { Refused } {
     Identity { volume: w.things[at].volume, low: w.things[at].id }
 }
 
-/// The folder and the name of a path that nothing has yet.
 priv fn World.place(w: World, path: str) -> (u64, str) fails { Refused } {
     let slash = if w.manners.windows { "\\" } else { "/" }
     let cut = std.text.rfind(path, slash) ?? 0
@@ -279,7 +248,6 @@ priv fn World.leave(mut w: World, at: u64) {
     w.things[at].up = .None
 }
 
-/// Somebody else puts something under `path`, if it is their turn.
 fn World.steal(mut w: World, path: str, kind: Kind) fails { Refused } {
     if w.thief != .Some(w.changes) || w.find(path) is .Some(_) { return }
     let (up, name) = w.place(path)?
@@ -330,7 +298,6 @@ priv fn World.remove_folder(mut w: World, path: str) fails { Refused } {
     w.leave(at)
 }
 
-/// `line` as the planted mistake lets it through.
 priv fn World.spoil(mut w: World, line: str) -> Option<str> {
     let operation = ["{\"move\"", "{\"make\"", "{\"back\""].any({ start => line.starts_with(start) })
     match w.flaw {
@@ -349,7 +316,6 @@ priv fn World.spoil(mut w: World, line: str) -> Option<str> {
     .Some(line.clone())
 }
 
-/// Writes the line that was held back, now that its operation is over.
 priv fn World.catch_up(mut w: World) { if w.late.take() is .Some(line) { let _ = try w.write(line) } }
 
 priv fn World.write(mut w: World, line: str) fails { LogFailed } {
@@ -415,20 +381,17 @@ fn World.plan_until(mut w: World, subfolders: bool, go: |u64| -> bool) -> Plan f
     result?
 }
 
-/// Where the thing `token` is now, or an empty path if it is gone.
 fn World.path(w: World, token: u64) -> str {
     for spot in w.tree() { if spot.token == token { return spot.path.clone() } }
     ""
 }
 
-/// Whether everything of `before` still exists, wherever it is now.
 fn World.has_all(w: World, before: Vec<Spot>) -> bool {
     let tokens: Set<u64> = Set.new()
     for spot in w.tree() { tokens.insert(spot.token) }
     before.all({ spot => tokens.contains(spot.token) })
 }
 
-/// Whether everything of somebody else is where they put it.
 fn World.is_theirs_untouched(w: World) -> bool {
     w.theirs.all({ file => w.find(file.1) is .Some(at) && w.things[at].token == file.0 })
 }
