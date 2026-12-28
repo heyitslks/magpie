@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Magpie
+Comment=Sort the files of a folder into subfolders
+Exec=magpie
+Icon=magpie
+Terminal=false
+Categories=Utility;FileTools;
+StartupWMClass=magpie

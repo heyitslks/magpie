@@ -1,0 +1,7 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+/// What `magpie --version` prints. release-please raises it, and `tools` reads it from this line.
+pub const VERSION: str = "0.0.0" // x-release-please-version
