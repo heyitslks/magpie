@@ -96,7 +96,7 @@ Each step back is in the log before it happens, so an undo that dies can be run 
 
 The window is drawn by Blood's `ui` package: with Metal on macOS, Direct3D 12 on Windows, and Vulkan through wgpu-native on Linux. The state of the window is a value in `app/state.blood`, and `app/view.blood` turns it into what is on the screen. `app/words.blood` holds every text.
 
-One thread draws the window. A second one does the work on the disk, one job after the other. A third one waits for answers of the desktop on Linux, so that the window never stands still. On macOS and Windows, the system shows the folder dialog on the thread of the window.
+One thread draws the window. A second one does the work on the disk, one job after the other. A third one asks the desktop, so that the window never stands still. Only the folder dialog of macOS and Windows runs on the thread of the window, because those systems require it.
 
 `app` asks the desktop for two things, the folder dialog and the light or dark look:
 
