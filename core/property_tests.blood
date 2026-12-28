@@ -128,13 +128,6 @@ test "a run that dies anywhere, and undos that die too, lose nothing" {
     }
 }
 
-/// Whether everything of `before` still exists, wherever it is now.
-priv fn World.has_all(w: World, before: Vec<Spot>) -> bool {
-    let tokens: Set<u64> = Set.new()
-    for spot in w.tree() { tokens.insert(spot.token) }
-    before.all({ spot => tokens.contains(spot.token) })
-}
-
 test "whatever others do to the names while a run or an undo goes on, no file is lost and none of theirs moves" {
     verify.property(name: "thief", seed: 4, trials: 4000) { mut t =>
         let w = draw_world(mut t)

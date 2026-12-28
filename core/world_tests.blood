@@ -45,6 +45,22 @@ enum Cut {
     Unended,
 }
 
+/// One planted mistake in the way that magpie keeps its log, to show that a check can fail.
+@derive(Copy, Eq, Show)
+enum Flaw {
+    None,
+    /// An operation is logged after it took place.
+    LateLine,
+    /// Nothing says that an operation did not take place.
+    NoFailed,
+    /// A file that goes back is not logged.
+    NoBack,
+    /// An undo does not log that it starts.
+    NoUndo,
+    /// An undo logs the opposite of what it found out about the last operation.
+    WrongUndo,
+}
+
 struct World {
     manners: Manners = Manners {}
     things: Vec<Thing> = []
@@ -67,6 +83,9 @@ struct World {
     dead: bool = false
     /// Before the change with this number, somebody else puts a file under the name it is about.
     thief: Option<u64> = .None
+    flaw: Flaw = .None
+    /// The line that the flaw `LateLine` holds back.
+    late: Option<str> = .None
     /// The files of somebody else, and where they are.
     theirs: Vec<(u64, str)> = []
 }
@@ -256,7 +275,8 @@ priv fn World.leave(mut w: World, at: u64) {
     w.things[at].up = .None
 }
 
-priv fn World.steal(mut w: World, path: str) fails { Refused } {
+/// Somebody else puts a file under `path`, if it is their turn.
+fn World.steal(mut w: World, path: str) fails { Refused } {
     if w.thief != .Some(w.changes) || w.find(path) is .Some(_) { return }
     let (up, name) = w.place(path)?
     let at = w.add(.Some(up), name, .File)
@@ -306,6 +326,28 @@ priv fn World.remove_folder(mut w: World, path: str) fails { Refused } {
     w.leave(at)
 }
 
+/// `line` as the planted mistake lets it through.
+priv fn World.spoil(mut w: World, line: str) -> Option<str> {
+    let operation = ["{\"move\"", "{\"make\"", "{\"back\""].any({ start => line.starts_with(start) })
+    match w.flaw {
+        .LateLine => if operation {
+            w.late = .Some(line.clone())
+            return .None
+        },
+        .NoFailed => if line == "\"failed\"" { return .None },
+        .NoBack => if line.starts_with("{\"back\"") { return .None },
+        .NoUndo => if line.starts_with("{\"undo\"") { return .None },
+        .WrongUndo => if line.starts_with("{\"undo\"") {
+            return .Some(if line.contains("true") { line.replace("true", "false") } else { line.replace("false", "true") })
+        },
+        .None => (),
+    }
+    .Some(line.clone())
+}
+
+/// Writes the line that was held back, now that its operation is over.
+priv fn World.catch_up(mut w: World) { if w.late.take() is .Some(line) { let _ = try w.write(line) } }
+
 priv fn World.write(mut w: World, line: str) fails { LogFailed } {
     let had = (w.log ?? "").clone()
     if had.len() >= w.room { fail LogFailed { why: .Other(28) } }
@@ -330,8 +372,16 @@ priv fn World.replace_log(mut w: World, log: Option<str>) fails { LogFailed } {
 priv layer Files.Memory(w: std.sync.Shared<std.sync.Mutex<World>>): Files {
     fn list(folder: str) -> Listing fails { Refused } { w.with_mutex<World, Result<Listing, Refused>>({ mut w => try w.list(folder) })? }
     fn identity(path: str) -> Identity fails { Refused } { w.with_mutex<World, Result<Identity, Refused>>({ mut w => try w.identity(path) })? }
-    fn move_new(from: str, to: str) fails { Refused } { w.with_mutex<World, Result<(), Refused>>({ mut w => try w.move_new(from, to) })? }
-    fn make_folder(path: str) fails { Refused } { w.with_mutex<World, Result<(), Refused>>({ mut w => try w.make_folder(path) })? }
+    fn move_new(from: str, to: str) fails { Refused } { w.with_mutex<World, Result<(), Refused>>({ mut w =>
+            let result = try w.move_new(from, to)
+            w.catch_up()
+            result
+        })? }
+    fn make_folder(path: str) fails { Refused } { w.with_mutex<World, Result<(), Refused>>({ mut w =>
+            let result = try w.make_folder(path)
+            w.catch_up()
+            result
+        })? }
     fn remove_folder(path: str) fails { Refused } { w.with_mutex<World, Result<(), Refused>>({ mut w => try w.remove_folder(path) })? }
 }
 
@@ -340,7 +390,7 @@ priv layer Log.Memory(w: std.sync.Shared<std.sync.Mutex<World>>): Log {
     fn start() fails { LogFailed } {
         w.with_mutex<World, Result<(), LogFailed>>({ mut w => try w.replace_log(.Some("")) })?
     }
-    fn add(line: str) fails { LogFailed } { w.with_mutex<World, Result<(), LogFailed>>({ mut w => try w.write(line) })? }
+    fn add(line: str) fails { LogFailed } { w.with_mutex<World, Result<(), LogFailed>>({ mut w => try { if w.spoil(line) is .Some(kept) { w.write(kept)? } } })? }
     fn clear() fails { LogFailed } { w.with_mutex<World, Result<(), LogFailed>>({ mut w => try w.replace_log(.None) })? }
 }
 
@@ -360,6 +410,13 @@ fn World.plan_until(mut w: World, subfolders: bool, go: |u64| -> bool) -> Plan f
     let result = try { provide { Files.Memory(shared) } { plan(root, subfolders, go)? } }
     w.take_back(move shared)
     result?
+}
+
+/// Whether everything of `before` still exists, wherever it is now.
+fn World.has_all(w: World, before: Vec<Spot>) -> bool {
+    let tokens: Set<u64> = Set.new()
+    for spot in w.tree() { tokens.insert(spot.token) }
+    before.all({ spot => tokens.contains(spot.token) })
 }
 
 /// Whether each file of somebody else is where they put it.
