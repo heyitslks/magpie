@@ -20,8 +20,15 @@ pub struct Skipped {
     pub closed: u64 = 0
 }
 
+/// One file that has to move.
 @derive(Eq, Show)
-pub struct Planned { pub from: str, pub folder: str, pub name: str }
+pub struct Planned {
+    /// Where the file is, from the root on, with `/` between the names on every system.
+    pub from: str
+    /// The folder it goes to, right below the root.
+    pub folder: str
+    pub name: str
+}
 
 /// What a run will do. The user confirms this, and `sort` does this and nothing else.
 @derive(Eq, Show)
