@@ -1,0 +1,172 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+/// Every word that the window says.
+namespace magpie.words
+
+pub const CHOOSE_TITLE: str = "Choose a folder to sort"
+pub const CHOOSE_TEXT: str = "Files go into subfolders named after their extension. You see the result before anything moves."
+pub const CHOOSE: str = "Choose folder…"
+pub const CHANGE: str = "Change…"
+pub const SUBFOLDERS: str = "Include subfolders"
+pub const SORT: str = "Sort"
+pub const STOP: str = "Stop"
+pub const UNDO: str = "Undo"
+pub const NO_DIALOG: str = "The folder dialog did not open"
+pub const SYSTEM_FOLDER: str = "This folder belongs to the system"
+pub const SYSTEM_FOLDER_WHY: str = "magpie does not sort it, so nothing here can break"
+pub const CLOSED: str = "This folder can't be opened"
+pub const HALTED: str = "magpie stopped"
+pub const NO_LOG: str = "The last run can't be undone"
+pub const NO_WINDOW: str = "magpie: the window did not open. Is there a screen and a graphics driver?"
+
+/// `n` with a comma between the thousands.
+pub fn number(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+priv fn counted(n: u64, one: str, many: str) -> str { "${number(n)} ${if n == 1 { one } else { many }}" }
+
+pub fn files(n: u64) -> str { counted(n, "file", "files") }
+
+/// The last part of a path, or all of it for the root of a drive.
+pub fn name_of(path: str) -> str {
+    try { std.path.file_name_in(std.path.host_flavor(), path)? } catch { NotFound {} => path.clone() }
+}
+
+pub fn last_run(n: u64, root: str) -> str { "Last run: ${files(n)} in ${name_of(root)}" }
+
+/// When a run was, seen from `now`: "Today at 14:32".
+pub fn when(at: std.time.DateTime, now: std.time.DateTime) -> str {
+    let time = std.time.format_civil(at, "%H:%M")
+    let days = std.time.days_from_civil(now.date) - std.time.days_from_civil(at.date)
+    let day = if days == 0 {
+        "Today"
+    } else if days == 1 {
+        "Yesterday"
+    } else if at.date.year == now.date.year {
+        "${at.date.day.to_u64()} ${std.time.month_long(at.date.month)}"
+    } else {
+        "${at.date.day.to_u64()} ${std.time.month_long(at.date.month)} ${at.date.year}"
+    }
+    "$day at $time"
+}
+
+pub fn looking(root: str) -> str { "Looking through ${name_of(root)}" }
+
+pub fn so_far(n: u64) -> str { "${files(n)} so far" }
+
+pub fn preview(n: u64, folders: u64) -> str {
+    if n == 0 { return "Nothing to sort here" }
+    "${files(n)} into ${counted(folders, "folder", "folders")}"
+}
+
+/// What a run leaves alone, one sentence a line.
+pub fn skipped(s: core.Skipped) -> Vec<str> {
+    let parts: Vec<str> = []
+    if s.hidden > 0 { parts.push(counted(s.hidden, "hidden file", "hidden files")) }
+    if s.links > 0 { parts.push(counted(s.links, "link", "links")) }
+    if s.unreadable > 0 { parts.push(counted(s.unreadable, "file with an unreadable name", "files with unreadable names")) }
+    let out: Vec<str> = []
+    if parts.len() > 0 {
+        let one = s.hidden + s.links + s.unreadable == 1
+        out.push("${listed(parts)} ${if one { "stays where it is" } else { "stay where they are" }}")
+    }
+    if s.closed > 0 { out.push("${counted(s.closed, "folder", "folders")} can't be opened") }
+    out
+}
+
+priv fn listed(parts: Vec<str>) -> str {
+    let out = ""
+    for i in 0..parts.len() {
+        if i > 0 { out.push(if i + 1 == parts.len() { " and " } else { ", " }) }
+        out.push(parts[i])
+    }
+    out
+}
+
+pub fn sort(n: u64) -> str { "$SORT ${files(n)}" }
+
+pub fn sorting(done: u64, all: u64) -> str { "Sorting ${number(done)} of ${number(all)}" }
+
+pub fn undoing(done: u64, all: u64, root: str) -> str {
+    "Putting ${number(done)} of ${number(all)} back into ${name_of(root)}"
+}
+
+pub fn sorted(r: core.Report, planned: u64) -> str {
+    if r.moved == planned { return "${files(planned)} sorted" }
+    "${number(r.moved)} of ${files(planned)} sorted"
+}
+
+/// What else there is to say about a run that sorted, one sentence a line.
+pub fn sorted_facts(r: core.Report) -> Vec<str> {
+    let out: Vec<str> = []
+    if r.stopped { out.push("You stopped it, so the rest is where it was") }
+    if r.numbered > 0 { out.push("${number(r.numbered)} got a number, because the name was taken") }
+    if r.failed > 0 { out.push(failed(r, "did not move")) }
+    out
+}
+
+/// What there is to say about a run that put `root` back, one sentence a line.
+pub fn put_back(r: core.Report, root: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if r.moved > 0 || (r.failed == 0 && !r.stopped) {
+        out.push("${files(r.moved)} ${if r.moved == 1 { "is" } else { "are" }} back in ${name_of(root)}")
+    }
+    if r.stopped { out.push("You stopped it, so the rest is still sorted") }
+    if r.failed > 0 { out.push(failed(r, "could not go back")) }
+    out
+}
+
+priv fn failed(r: core.Report, what: str) -> str {
+    let why = match r.why {
+        .Some(w) => reason(w)
+        .None => "the system did not say why"
+    }
+    if r.failed == 1 { return "1 $what, because $why" }
+    "${number(r.failed)} $what, the first because $why"
+}
+
+priv fn reason(why: core.Refused) -> str {
+    match why {
+        .Taken => "its name was taken"
+        .Gone => "it was gone"
+        .Denied => "the system did not allow it"
+        .OtherVolume => "its folder is on another drive"
+        .NotEmpty => "its folder was not empty"
+        .Other { code } => "the system reported error $code"
+    }
+}
+
+/// Why a folder did not open.
+pub fn closed(why: core.Refused) -> str {
+    match why {
+        .Gone => "It is not there"
+        .Denied => "The system does not allow it"
+        .Other { code } => "The system reported error $code"
+        .Taken | .OtherVolume | .NotEmpty => "It is not a folder"
+    }
+}
+
+/// What to say when the log failed in the middle of a run.
+pub fn halted(why: core.Refused) -> str {
+    "Nothing more was moved, because the log of the moves can't be written: ${log_reason(why)}"
+}
+
+/// Why the log of an earlier run can't be read.
+pub fn no_log(why: core.Refused) -> str { "Its log can't be read: ${log_reason(why)}" }
+
+priv fn log_reason(why: core.Refused) -> str {
+    match why {
+        .Gone => "its folder is gone"
+        .Denied => "the system does not allow it"
+        .Other { code } => "the system reported error $code"
+        .Taken | .OtherVolume | .NotEmpty => "something is in its place"
+    }
+}

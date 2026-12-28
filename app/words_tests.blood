@@ -1,0 +1,58 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie.words
+
+priv fn local(year: i32, month: std.time.Month, day: std.time.Day, hour: std.time.Hour, minute: std.time.Minute) -> std.time.DateTime {
+    std.time.DateTime { date: std.time.Date { year, month, day }, time: std.time.TimeOfDay { hour, minute, second: 0, nano: 0 } }
+}
+
+test "numbers have a comma between the thousands" {
+    assert [number(n) for n in [0u64, 7, 999, 1000, 65536, 1000000]] == ["0", "7", "999", "1,000", "65,536", "1,000,000"]
+}
+
+test "one of a thing is singular" {
+    assert preview(1, 1) == "1 file into 1 folder"
+    assert preview(342, 9) == "342 files into 9 folders"
+    assert preview(0, 0) == "Nothing to sort here"
+    assert sort(1) == "Sort 1 file"
+    assert sort(1200) == "Sort 1,200 files"
+}
+
+test "what stays is one sentence" {
+    assert skipped(core.Skipped {}) == []
+    assert skipped(core.Skipped { hidden: 1 }) == ["1 hidden file stays where it is"]
+    assert skipped(core.Skipped { hidden: 4 }) == ["4 hidden files stay where they are"]
+    assert skipped(core.Skipped { hidden: 4, links: 1, unreadable: 2, closed: 1 }) == [
+        "4 hidden files, 1 link and 2 files with unreadable names stay where they are"
+        "1 folder can't be opened"
+    ]
+}
+
+test "a run says what happened and no more" {
+    assert sorted(core.Report { moved: 342 }, 342) == "342 files sorted"
+    assert sorted_facts(core.Report { moved: 342 }) == []
+    let r = core.Report { moved: 339, numbered: 2, failed: 3, why: .Some(.Denied) }
+    assert sorted(r, 342) == "339 of 342 files sorted"
+    assert sorted_facts(r) == [
+        "2 got a number, because the name was taken"
+        "3 did not move, the first because the system did not allow it"
+    ]
+    assert sorted_facts(core.Report { moved: 1, stopped: true }) == ["You stopped it, so the rest is where it was"]
+}
+
+test "an undo says what is back" {
+    assert put_back(core.Report { moved: 1 }, "/a/Downloads") == ["1 file is back in Downloads"]
+    assert put_back(core.Report { moved: 340, failed: 1, why: .Some(.Gone) }, "/a/Downloads") == [
+        "340 files are back in Downloads"
+        "1 could not go back, because it was gone"
+    ]
+}
+
+test "a run of today has only its time" {
+    let now = local(2026, 3, 1, 9, 5)
+    assert when(local(2026, 3, 1, 8, 4), now) == "Today at 08:04"
+    assert when(local(2026, 2, 28, 23, 59), now) == "Yesterday at 23:59"
+    assert when(local(2026, 1, 9, 14, 32), now) == "9 January at 14:32"
+    assert when(local(2025, 12, 31, 14, 32), now) == "31 December 2025 at 14:32"
+}
