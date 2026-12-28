@@ -56,3 +56,8 @@ test "a run of today has only its time" {
     assert when(local(2026, 1, 9, 14, 32), now) == "9 January at 14:32"
     assert when(local(2025, 12, 31, 14, 32), now) == "31 December 2025 at 14:32"
 }
+
+test "a log that fails has a plain reason" {
+    assert halted(.Denied) == "Nothing more was moved, because the log of the moves can't be written: the system does not allow it"
+    assert no_log(.Taken) == "Its log can't be read: another magpie is open"
+}

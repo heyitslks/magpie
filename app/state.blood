@@ -15,9 +15,14 @@ pub enum Step { Up, Down, PageUp, PageDown, Top, Bottom }
 @derive(Eq, Show)
 pub struct Shown { pub root: str, pub groups: Vec<core.Group> }
 
-/// What an undo did, for the words under the preview that follows it.
+/// Why the folder is looked through again, for the words under the new preview.
 @derive(Eq, Show)
-pub struct PutBack { pub root: str, pub report: core.Report }
+pub enum News {
+    /// An undo is over.
+    PutBack { root: str, report: core.Report }
+    /// Another magpie has the log, so nothing moved.
+    Busy
+}
 
 @derive(Copy, Eq, Show)
 pub enum Refusal {
@@ -32,15 +37,15 @@ pub enum Refusal {
 @derive(Eq, Show)
 pub enum Phase {
     Start
-    Looking { shown: Shown, ticket: u64, seen: u64, back: Option<PutBack> }
+    Looking { shown: Shown, ticket: u64, seen: u64, news: Option<News> }
     /// Sort does this plan.
-    Ready { plan: core.Plan, back: Option<PutBack> }
+    Ready { plan: core.Plan, news: Option<News> }
     Sorting { shown: Shown, ticket: u64, done: u64, all: u64, stopping: bool }
     /// `of` is the folder of the run, which need not be the one on screen.
     Undoing { shown: Shown, of: str, ticket: u64, done: u64, all: u64, stopping: bool }
     Done { shown: Shown, all: u64, report: core.Report }
-    Refused { root: str, why: Refusal, back: Option<PutBack> }
-    /// The log failed in the middle of a run.
+    Refused { root: str, why: Refusal, news: Option<News> }
+    /// The log failed, and with it the run.
     Halted { shown: Shown, why: core.Refused }
 }
 
@@ -133,6 +138,14 @@ pub fn State.groups(s: State) -> Vec<core.Group> {
         .Start | .Refused { .. } => []
         .Ready { plan, .. } => plan.groups.clone()
         .Looking { shown, .. } | .Sorting { shown, .. } | .Undoing { shown, .. } | .Done { shown, .. } | .Halted { shown, .. } => shown.groups.clone()
+    }
+}
+
+/// Why the folder on screen was looked through again, if it was.
+pub fn State.news(s: State) -> Option<News> {
+    match s.phase {
+        .Looking { news, .. } | .Ready { news, .. } | .Refused { news, .. } => news.clone()
+        _ => .None
     }
 }
 
@@ -232,7 +245,7 @@ priv fn State.take(mut s: State, move m: Msg, at: u64) -> Option<Order> {
 
 priv fn Phase.counted(move p: Phase, ticket: u64, n: u64) -> Phase {
     match move p {
-        .Looking { shown, ticket: mine, back, .. } if mine == ticket => .Looking { shown, ticket, seen: n, back }
+        .Looking { shown, ticket: mine, news, .. } if mine == ticket => .Looking { shown, ticket, seen: n, news }
         .Sorting { shown, ticket: mine, all, stopping, .. } if mine == ticket => .Sorting { shown, ticket, done: n, all, stopping }
         .Undoing { shown, of, ticket: mine, all, stopping, .. } if mine == ticket => .Undoing { shown, of, ticket, done: n, all, stopping }
         other => move other
@@ -286,22 +299,22 @@ priv fn State.ticket(mut s: State) -> u64 {
 
 /// Leaves whatever is on screen and looks through `root`. `groups` stay in sight until the new ones
 /// are there.
-priv fn State.look_through(mut s: State, move root: str, move groups: Vec<core.Group>, move back: Option<PutBack>) -> Order {
+priv fn State.look_through(mut s: State, move root: str, move groups: Vec<core.Group>, move news: Option<News>) -> Order {
     if core.guarded(root, s.system) {
-        s.phase = .Refused { root: move root, why: .System, back: move back }
+        s.phase = .Refused { root: move root, why: .System, news: move news }
         return .Stop
     }
     let ticket = s.ticket()
     let job: Job = .Look { ticket, root: root.clone(), subfolders: s.subfolders }
-    s.phase = .Looking { shown: Shown { root: move root, groups: move groups }, ticket, seen: 0, back: move back }
+    s.phase = .Looking { shown: Shown { root: move root, groups: move groups }, ticket, seen: 0, news: move news }
     .Work { job: move job }
 }
 
 priv fn State.found(mut s: State, ticket: u64, move plan: Result<core.Plan, core.Refused>) {
     s.phase = match move std.mem.replace(mut s.phase, .Start) {
-        .Looking { shown, ticket: mine, back, .. } if mine == ticket => match move plan {
-            .Ok(p) => .Ready { plan: move p, back }
-            .Err(why) => .Refused { root: shown.root.clone(), why: .Closed { why }, back }
+        .Looking { shown, ticket: mine, news, .. } if mine == ticket => match move plan {
+            .Ok(p) => .Ready { plan: move p, news }
+            .Err(why) => .Refused { root: shown.root.clone(), why: .Closed { why }, news }
         }
         other => move other
     }
@@ -315,23 +328,30 @@ priv fn State.ran(mut s: State, ticket: u64, move report: Result<core.Report, co
     if mine != ticket { return .None }
     s.last = move last
     match move std.mem.replace(mut s.phase, .Start) {
-        .Sorting { shown, all, .. } => {
-            s.phase = match report {
-                .Ok(r) => .Done { shown, all, report: r }
-                .Err(e) => .Halted { shown, why: e.why }
-            }
-            .None
-        }
-        .Undoing { shown, of, .. } => match report {
+        .Sorting { shown, all, .. } => match report {
             .Ok(r) => {
-                let Shown { root, groups } = move shown
-                .Some(s.look_through(move root, move groups, .Some(PutBack { root: move of, report: r })))
-            }
-            .Err(e) => {
-                s.phase = .Halted { shown, why: e.why }
+                s.phase = .Done { shown, all, report: r }
                 .None
             }
+            .Err(e) => s.halt(move shown, e.why)
+        }
+        .Undoing { shown, of, .. } => match report {
+            .Ok(r) => .Some(s.look_again(move shown, .PutBack { root: move of, report: r }))
+            .Err(e) => s.halt(move shown, e.why)
         }
         _ => .None
     }
+}
+
+/// Ends a run whose log failed. Another magpie has the log only until it closes, and `core` moves
+/// nothing until then, so in that case the user gets a new preview to try again with.
+priv fn State.halt(mut s: State, move shown: Shown, why: core.Refused) -> Option<Order> {
+    if why is .Taken { return .Some(s.look_again(move shown, .Busy)) }
+    s.phase = .Halted { shown, why }
+    .None
+}
+
+priv fn State.look_again(mut s: State, move shown: Shown, move news: News) -> Order {
+    let Shown { root, groups } = move shown
+    s.look_through(move root, move groups, .Some(move news))
 }

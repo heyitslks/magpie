@@ -17,6 +17,8 @@ pub const SYSTEM_FOLDER: str = "This folder belongs to the system"
 pub const SYSTEM_FOLDER_WHY: str = "magpie does not sort it, so nothing here can break"
 pub const CLOSED: str = "This folder can't be opened"
 pub const HALTED: str = "magpie stopped"
+pub const BUSY: str = "Another magpie is open"
+pub const BUSY_WHY: str = "Nothing was moved yet, so close it and try again"
 pub const NO_LOG: str = "The last run can't be undone"
 pub const NO_WINDOW: str = "magpie: the window did not open. Is there a screen and a graphics driver?"
 
@@ -167,6 +169,7 @@ priv fn log_reason(why: core.Refused) -> str {
         .Gone => "its folder is gone"
         .Denied => "the system does not allow it"
         .Other { code } => "the system reported error $code"
-        .Taken | .OtherVolume | .NotEmpty => "something is in its place"
+        .Taken => "another magpie is open"
+        .OtherVolume | .NotEmpty => "something is in its place"
     }
 }

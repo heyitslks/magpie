@@ -58,7 +58,7 @@ priv fn answer(mut t: std.Tape, owed: Owed) -> Msg {
         .Look { ticket } => .Found { ticket, plan: if t.pick(4) == 0 { .Err(.Gone) } else { .Ok(a_plan("/a", t.pick(4))) } }
         .Run { ticket } => .Ran {
             ticket
-            report: if t.pick(4) == 0 { .Err(core.LogFailed { why: .Denied }) } else { .Ok(core.Report { moved: t.pick(5), stopped: t.bool() }) }
+            report: if t.pick(4) == 0 { .Err(core.LogFailed { why: [core.Refused.Denied, .Taken][t.pick(2)] }) } else { .Ok(core.Report { moved: t.pick(5), stopped: t.bool() }) }
             last: any_last(mut t)
         }
     }
@@ -112,6 +112,7 @@ priv fn check_send(mut w: World, move m: Msg) needs { std.test.Asserts } {
         _ => assert !w.owed.any { o => o is .Run { .. } }
     }
     assert (w.s.dialog is .Open) == w.owed.contains(.Dialog)
+    assert !(w.s.phase is .Halted { why: .Taken, .. })
 }
 
 priv fn check_unmoved(mut w: World, move m: Msg) needs { std.test.Asserts } {
@@ -219,7 +220,7 @@ test "undo looks through the folder on screen again" {
     assert s.phase is .Undoing { of: "/b", all: 5, .. }
     let next = s.later(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 5 }), last: .None })
     assert next is .Some(.Work { job: .Look { root: "/a", .. } })
-    assert s.phase is .Looking { back: .Some(PutBack { root: "/b", .. }), .. }
+    assert s.phase is .Looking { news: .Some(.PutBack { root: "/b", .. }), .. }
 }
 
 test "undo without a folder on screen shows the folder that it put back" {
@@ -236,6 +237,26 @@ test "a log that fails ends the run and what was moved can still be undone" {
     let _ = s.later(.Ran { ticket: s.tickets, report: .Err(core.LogFailed { why: .Denied }), last: a_run("/a", 1) })
     assert s.phase is .Halted { why: .Denied, .. }
     assert s.allows(.Undo) && !s.allows(.Sort)
+}
+
+test "a run that finds another magpie open can be tried again" {
+    let s = ready(3)
+    let _ = s.later(.Do { what: .Sort })
+    let next = s.later(.Ran { ticket: s.tickets, report: .Err(core.LogFailed { why: .Taken }), last: a_run("/a", 1) })
+    assert next is .Some(.Work { job: .Look { root: "/a", .. } })
+    let _ = s.later(.Found { ticket: s.tickets, plan: .Ok(a_plan("/a", 3)) })
+    assert s.phase is .Ready { news: .Some(.Busy), .. }
+    assert s.later(.Do { what: .Sort }) is .Some(.Work { job: .Sort { .. } })
+}
+
+test "an undo that finds another magpie open can be tried again" {
+    let s = started()
+    s.last = a_run("/b", 5)
+    let _ = s.later(.Do { what: .Undo })
+    let next = s.later(.Ran { ticket: s.tickets, report: .Err(core.LogFailed { why: .Taken }), last: a_run("/b", 5) })
+    assert next is .Some(.Work { job: .Look { root: "/b", .. } })
+    assert s.news() == .Some(.Busy)
+    assert s.later(.Do { what: .Undo }) is .Some(.Work { job: .Undo { .. } })
 }
 
 test "a dialog that is open or failed leaves the plan alone" {
