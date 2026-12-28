@@ -70,3 +70,84 @@ test "a run is the same by its folder, its time, and its files but for one" {
     assert !is_same(shown, a_last_run("/b", 5, 9))
     assert !is_same(shown, a_last_run("/a", 5, 10))
 }
+
+/// Lets an idle window and its helper run for `ms`. Returns how often something new drew the
+/// window, and how often it woke up.
+priv fn Wires.idle(w: Wires, mut s: State, mut ask: Option<u64>, ms: u64) -> (u64, u64) needs { Desktop, std.sys.Clock, std.sys.Clock.TestControl } {
+    let (drawn, turns): (u64, u64) = (0, 0)
+    let end = std.sys.Clock.now() + ms * 1000000
+    while std.sys.Clock.now() < end {
+        while w.news(s, mut ask) is .Some(m) {
+            let _ = s.update(move m, std.sys.Clock.now())
+            drawn += 1
+        }
+        while w.questions.try_recv() is .Ok(q) { let _ = w.answers.send(reply(q)) }
+        turns += 1
+        std.sys.Clock.Test.advance(std.time.millis(rest(ask, std.sys.Clock.now()).to_i64()))
+    }
+    (drawn, turns)
+}
+
+test "an idle window sleeps, and is drawn anew only for another day" {
+    provide { std.sys.Clock.Test } {
+        let w = Wires.new()
+        let s = State { system: .Mac, look: .Light, now: now() }
+        let ask: Option<u64> = .Some(0)
+        provide { Desktop.Fixed(.None, .Light) } {
+            let (drawn, turns) = w.idle(mut s, mut ask, 60000)
+            assert drawn == 0
+            assert turns <= 60
+            assert w.idle(mut s, mut ask, 86400000).0 == 1
+            assert s.now is .Some(t) && t.date == std.time.utc(std.sys.Clock.wall()).date
+        }
+        w.release()
+    }
+}
+
+/// A desktop that changes its look every 2.2 seconds.
+priv layer Desktop.Flips: Desktop needs { std.sys.Clock } {
+    fn pick_folder() -> Option<str> fails { NoDialog } { .None }
+    fn look() -> Look { if std.sys.Clock.now() / 2200000000 % 2 == 0 { .Light } else { .Dark } }
+}
+
+test "another look shows up within about two seconds" {
+    provide { std.sys.Clock.Test, Desktop.Flips } {
+        let w = Wires.new()
+        let s = State { system: .Mac, look: .Light, now: now() }
+        let ask: Option<u64> = .Some(0)
+        let flips: u64 = 20
+        assert w.idle(mut s, mut ask, (flips + 1) * 2200).0 >= flips
+        w.release()
+    }
+}
+
+test "a desktop that hangs gets one question" {
+    provide { std.sys.Clock.Test } {
+        let w = Wires.new()
+        let s = State { system: .Linux, look: .Light }
+        let ask: Option<u64> = .Some(0)
+        for _ in 0..5 {
+            assert w.news(s, mut ask) is .None
+            std.sys.Clock.Test.advance(std.time.seconds(10))
+        }
+        assert w.questions.len() == 1
+        let _ = w.answers.send(.Seen { look: .Light, now: .None })
+        let _ = w.news(s, mut ask)
+        assert w.questions.len() == 1
+        std.sys.Clock.Test.advance(std.time.seconds(2))
+        let _ = w.news(s, mut ask)
+        assert w.questions.len() == 2
+        w.release()
+    }
+}
+
+test "an answer that is not the look always reaches the window" {
+    provide { std.sys.Clock.Fixed } {
+        let w = Wires.new()
+        let _ = w.answers.send(.Seen { look: .Light, now: .None })
+        let _ = w.answers.send(.Remembered { last: .None })
+        let ask: Option<u64> = .None
+        assert w.news(State { system: .Mac, look: .Light }, mut ask) is .Some(.Remembered { .. })
+        w.release()
+    }
+}

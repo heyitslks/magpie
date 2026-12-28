@@ -4,7 +4,7 @@
 namespace magpie
 
 @derive(Copy, Eq, Show)
-enum Owed { Look { ticket: u64 }, Run { ticket: u64 }, Memory, Dialog, Glance }
+enum Owed { Look { ticket: u64 }, Run { ticket: u64 }, Memory, Dialog }
 
 struct World { s: State, owed: Vec<Owed>, at: u64 = 0, quiet: u64 = 0 }
 
@@ -45,7 +45,6 @@ priv fn any_action(mut t: std.Tape) -> Action { [Action.Choose, .Subfolders, .So
 priv fn answer(mut t: std.Tape, owed: Owed) -> Msg {
     match owed {
         .Memory => .Remembered { last: any_last(mut t) }
-        .Glance => .Seen { look: .Dark, now: .None }
         .Dialog => match t.pick(4) {
             0 => .NoDialog { why: "no dialog" }
             1 => .Picked { folder: .None }
@@ -68,7 +67,6 @@ priv fn check_send(mut w: World, move m: Msg) needs { std.test.Asserts } {
     match order {
         .None => {}
         .Some(.Collect) | .Some(.Stop) | .Some(.Scroll { .. }) => {}
-        .Some(.Glance) => { w.owed.push(.Glance) }
         .Some(.Pick) => {
             assert !run_owed
             assert !(before.dialog is .Open)
@@ -144,7 +142,7 @@ test "no order of clicks and answers breaks a rule" (seed: u64, mut t: std.Tape)
                     let quiet = what is .Sort | .Stop | .Undo && w.at < w.quiet
                     if w.s.allows(what) && !quiet { check_send(mut w, .Do { what }) } else { check_unmoved(mut w, .Do { what }) }
                 }
-                3 => check_send(mut w, [Msg.Poll, .Glance, .Resized, .Scroll { step: .Down }][t.pick(4)].clone())
+                3 => check_send(mut w, [Msg.Poll, .Seen { look: .Dark, now: .None }, .Resized, .Scroll { step: .Down }][t.pick(4)].clone())
                 4 => check_unmoved(mut w, .Counted { ticket: w.s.tickets + 1, done: 7 })
                 5 => {
                     let ticket = w.s.tickets + 1

@@ -36,9 +36,9 @@ priv fn show(folder: Option<str>, picture: bool) -> bool
         if picture { wires.settle(mut s) }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         let step: Option<Step> = .None
+        let ask: Option<u64> = .Some(0)
         while r.next(mut s, { s, mut sh =>
             window(s, top, mut sh)
-            sh.every("glance", std.time.seconds(2), .Glance)
             if s.waiting() { sh.every("poll", std.time.millis(33), .Poll) }
         }, { _w, s, mut v => draw(s, top, mut v) }, { mut s, move m, mut _c =>
             // Without a screen, the window presses keys by itself. A picture must not act on them.
@@ -50,6 +50,12 @@ priv fn show(folder: Option<str>, picture: bool) -> bool
             }
             if step is .Some(by) { scroll_list(mut r, by) }
             step = .None
+            if picture { continue }
+            while wires.news(s, mut ask) is .Some(m) {
+                let _ = wires.tell(mut s, move m)
+                r.invalidate_all()
+            }
+            r.set_idle_wait_ms(rest(ask, std.sys.Clock.now()))
         }
         r.close()
         wires.close()
@@ -71,17 +77,13 @@ priv fn Wires.tell(w: Wires, mut s: State, move m: Msg) -> Option<Step> needs { 
         let .Some(order) = s.update(move next, std.sys.Clock.now()) else { continue }
         match move order {
             .Pick => if system() is .Linux { let _ = w.questions.send(.Folder) } else { left.push(pick()) }
-            .Glance => { let _ = w.questions.send(.Look) }
             .Scroll { step: by } => { step = .Some(by) }
             .Stop => w.want(0)
             .Work { job } => {
                 w.want(s.tickets)
                 let _ = w.jobs.send(move job)
             }
-            .Collect => {
-                let _ = s.update(w.count(), std.sys.Clock.now())
-                while w.answers.try_recv() is .Ok(answer) { left.push(move answer) }
-            }
+            .Collect => left.push(w.count())
         }
     }
     step

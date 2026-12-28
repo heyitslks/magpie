@@ -99,11 +99,45 @@ priv fn last() -> Last needs { core.Log, std.sys.Clock } {
 }
 
 pub fn Wires.help(w: Wires) needs { Desktop, std.sys.Clock } {
-    while (try w.questions.recv()).ok() is .Some(q) {
-        let _ = w.answers.send(match q {
-            .Look => .Seen { look: Desktop.look(), now: now() }
-            .Folder => pick()
-        })
+    while (try w.questions.recv()).ok() is .Some(q) { let _ = w.answers.send(reply(q)) }
+}
+
+fn reply(q: Question) -> Msg needs { Desktop, std.sys.Clock } {
+    match q {
+        .Look => .Seen { look: Desktop.look(), now: now() }
+        .Folder => pick()
+    }
+}
+
+/// How long a look counts, in nanoseconds.
+const GLANCE: u64 = 2000000000
+
+/// The next answer, but never a look that the window shows already: every message draws the window
+/// anew, and an idle window must not.
+///
+/// After the last answer this asks for the look again when it is time. `ask` is that time, and
+/// `.None` while the question is open, so that a desktop that hangs gets no second one.
+pub fn Wires.news(w: Wires, s: State, mut ask: Option<u64>) -> Option<Msg> needs { std.sys.Clock } {
+    while w.answers.try_recv() is .Ok(m) {
+        if m is .Seen { look, now } {
+            ask = .Some(std.sys.Clock.now() + GLANCE)
+            if s.shows(look, now) { continue }
+        }
+        return .Some(move m)
+    }
+    if ask is .Some(at) && std.sys.Clock.now() >= at {
+        ask = .None
+        let _ = w.questions.send(.Look)
+    }
+    .None
+}
+
+/// How many milliseconds an idle window may sleep. Nothing wakes it for an answer, so it looks for
+/// one soon after it asked.
+pub fn rest(ask: Option<u64>, now: u64) -> u64 {
+    match ask {
+        .Some(at) => ui.Wakeup.wait_ms(.At { deadline_ns: at }, now, GLANCE / 1000000)
+        .None => 100
     }
 }
 
