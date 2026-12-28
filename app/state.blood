@@ -1,0 +1,300 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+/// What the user can do in the window.
+@derive(Copy, Eq, Show)
+pub enum Action { Choose, Subfolders, Sort, Undo, Stop }
+
+/// The folder and the list that stay on screen while there is no plan.
+@derive(Eq, Show)
+pub struct Shown { pub root: str, pub groups: Vec<core.Group> }
+
+/// What an undo did, for the words under the preview that follows it.
+@derive(Eq, Show)
+pub struct PutBack { pub root: str, pub report: core.Report }
+
+@derive(Copy, Eq, Show)
+pub enum Refusal {
+    /// The folder holds the operating system.
+    System
+    /// The folder did not open.
+    Closed { why: core.Refused }
+}
+
+/// Where magpie is. A phase that waits for the worker has the ticket of its job, and only the
+/// answer with that ticket counts.
+@derive(Eq, Show)
+pub enum Phase {
+    Start
+    Looking { shown: Shown, ticket: u64, seen: u64, back: Option<PutBack> }
+    /// Sort does this plan.
+    Ready { plan: core.Plan, back: Option<PutBack> }
+    Sorting { shown: Shown, ticket: u64, done: u64, all: u64, stopping: bool }
+    /// `of` is the folder of the run, which need not be the one on screen.
+    Undoing { shown: Shown, of: str, ticket: u64, done: u64, all: u64, stopping: bool }
+    Done { shown: Shown, all: u64, report: core.Report }
+    Refused { root: str, why: Refusal, back: Option<PutBack> }
+    /// The log failed in the middle of a run.
+    Halted { shown: Shown, why: core.Refused }
+}
+
+/// The run that Undo would take back.
+@derive(Eq, Show)
+pub enum Last {
+    Unknown
+    None
+    /// `at` is the local time, if the system knows it.
+    Run { run: core.LastRun, at: Option<std.time.DateTime> }
+    Unreadable { why: core.Refused }
+}
+
+@derive(Eq, Show)
+pub enum Dialog { Shut, Open, Failed { why: str } }
+
+@derive(Eq, Show)
+pub struct State {
+    pub system: core.System
+    pub look: Look
+    /// The local time, if the system knows it.
+    pub now: Option<std.time.DateTime> = .None
+    /// Somebody is asking the desktop for its look.
+    pub glancing: bool = false
+    pub subfolders: bool = false
+    pub last: Last = .Unknown
+    pub dialog: Dialog = .Shut
+    pub phase: Phase = .Start
+    /// The last ticket that was given out.
+    pub tickets: u64 = 0
+}
+
+pub enum Msg {
+    /// The program was started with this folder.
+    Given { folder: str }
+    Do { what: Action }
+    Picked { folder: Option<str> }
+    NoDialog { why: str }
+    /// Time to look at what the worker has done.
+    Poll
+    /// Time to ask the desktop for its look.
+    Glance
+    Seen { look: Look, now: Option<std.time.DateTime> }
+    /// The window has a new size.
+    Resized
+    Remembered { last: Last }
+    Counted { ticket: u64, done: u64 }
+    Found { ticket: u64, plan: Result<core.Plan, core.Refused> }
+    /// A sort or an undo is over, and `last` is what can be undone now.
+    Ran { ticket: u64, report: Result<core.Report, core.LogFailed>, last: Last }
+}
+
+/// What the worker does. It drops a job whose ticket is no longer wanted.
+pub enum Job {
+    Look { ticket: u64, root: str, subfolders: bool }
+    Sort { ticket: u64, plan: core.Plan }
+    Undo { ticket: u64 }
+}
+
+/// What `update` wants done outside the state.
+pub enum Order {
+    Pick
+    Glance
+    /// Bring every answer that has come in, and the last number.
+    Collect
+    /// No ticket is wanted from now on.
+    Stop
+    /// Only the ticket of this job is wanted from now on.
+    Work { job: Job }
+}
+
+/// The folder on screen.
+pub fn State.root(s: State) -> Option<str> {
+    match s.phase {
+        .Start => .None
+        .Ready { plan, .. } => .Some(plan.root.clone())
+        .Refused { root, .. } => .Some(root.clone())
+        .Looking { shown, .. } | .Sorting { shown, .. } | .Undoing { shown, .. } | .Done { shown, .. } | .Halted { shown, .. } => .Some(shown.root.clone())
+    }
+}
+
+pub fn State.groups(s: State) -> Vec<core.Group> {
+    match s.phase {
+        .Start | .Refused { .. } => []
+        .Ready { plan, .. } => plan.groups.clone()
+        .Looking { shown, .. } | .Sorting { shown, .. } | .Undoing { shown, .. } | .Done { shown, .. } | .Halted { shown, .. } => shown.groups.clone()
+    }
+}
+
+/// Files are being moved.
+pub fn State.running(s: State) -> bool { s.phase is .Sorting { .. } | .Undoing { .. } }
+
+/// Somebody owes the window an answer.
+pub fn State.waiting(s: State) -> bool {
+    s.running() || s.phase is .Looking { .. } || s.last is .Unknown || s.dialog is .Open || s.glancing
+}
+
+/// Whether the user can do `what` now. An open dialog takes the window with it on every system, so
+/// that no folder arrives in the middle of a run.
+pub fn State.allows(s: State, what: Action) -> bool {
+    match what {
+        .Stop => s.phase is .Sorting { stopping: false, .. } | .Undoing { stopping: false, .. }
+        _ if s.running() || s.dialog is .Open => false
+        .Choose => true
+        .Subfolders => !(s.phase is .Start)
+        .Sort => s.phase is .Ready { plan, .. } && plan.moves.len() > 0
+        .Undo => s.last is .Run { .. }
+    }
+}
+
+/// The next state, and what has to be done for it.
+pub fn State.update(mut s: State, move m: Msg) -> Option<Order> {
+    match move m {
+        .Given { folder } => if s.allows(.Choose) { .Some(s.look_through(move folder, [], .None)) } else { .None }
+        .Do { what } => if s.allows(what) { s.act(what) } else { .None }
+        .Picked { folder } => {
+            if !(s.dialog is .Open) { return .None }
+            s.dialog = .Shut
+            match move folder {
+                .Some(root) => .Some(s.look_through(move root, [], .None))
+                .None => .None
+            }
+        }
+        .NoDialog { why } => {
+            if s.dialog is .Open { s.dialog = .Failed { why: move why } }
+            .None
+        }
+        .Poll => .Some(.Collect)
+        .Glance => {
+            if s.glancing { return .None }
+            s.glancing = true
+            .Some(.Glance)
+        }
+        .Seen { look, now } => {
+            s.glancing = false
+            s.look = look
+            s.now = now
+            .None
+        }
+        .Resized => .None
+        .Remembered { last } => {
+            if s.last is .Unknown { s.last = move last }
+            .None
+        }
+        .Counted { ticket, done } => {
+            s.phase = std.mem.replace(mut s.phase, .Start).counted(ticket, done)
+            .None
+        }
+        .Found { ticket, plan } => {
+            s.found(ticket, move plan)
+            .None
+        }
+        .Ran { ticket, report, last } => s.ran(ticket, move report, move last)
+    }
+}
+
+priv fn Phase.counted(move p: Phase, ticket: u64, n: u64) -> Phase {
+    match move p {
+        .Looking { shown, ticket: mine, back, .. } if mine == ticket => .Looking { shown, ticket, seen: n, back }
+        .Sorting { shown, ticket: mine, all, stopping, .. } if mine == ticket => .Sorting { shown, ticket, done: n, all, stopping }
+        .Undoing { shown, of, ticket: mine, all, stopping, .. } if mine == ticket => .Undoing { shown, of, ticket, done: n, all, stopping }
+        other => move other
+    }
+}
+
+/// Carries out what `allows` has let through.
+priv fn State.act(mut s: State, what: Action) -> Option<Order> {
+    s.dialog = .Shut
+    match what {
+        .Choose => {
+            s.dialog = .Open
+            .Some(.Pick)
+        }
+        .Subfolders => {
+            s.subfolders = !s.subfolders
+            let .Some(root) = s.root() else { return .None }
+            let groups = s.groups()
+            .Some(s.look_through(move root, move groups, .None))
+        }
+        .Sort => {
+            let .Ready { plan, .. } = std.mem.replace(mut s.phase, .Start) else { return .None }
+            let ticket = s.ticket()
+            s.phase = .Sorting { shown: Shown { root: plan.root.clone(), groups: plan.groups.clone() }, ticket, done: 0, all: plan.moves.len(), stopping: false }
+            .Some(.Work { job: .Sort { ticket, plan: move plan } })
+        }
+        .Undo => {
+            let .Run { run, .. } = s.last else { return .None }
+            let of = run.root.clone()
+            let all = run.files
+            let shown = Shown { root: s.root() ?? of.clone(), groups: s.groups() }
+            let ticket = s.ticket()
+            s.phase = .Undoing { shown, of, ticket, done: 0, all, stopping: false }
+            .Some(.Work { job: .Undo { ticket } })
+        }
+        .Stop => {
+            s.phase = match move std.mem.replace(mut s.phase, .Start) {
+                .Sorting { shown, ticket, done, all, .. } => .Sorting { shown, ticket, done, all, stopping: true }
+                .Undoing { shown, of, ticket, done, all, .. } => .Undoing { shown, of, ticket, done, all, stopping: true }
+                other => move other
+            }
+            .Some(.Stop)
+        }
+    }
+}
+
+priv fn State.ticket(mut s: State) -> u64 {
+    s.tickets += 1
+    s.tickets
+}
+
+/// Leaves whatever is on screen and looks through `root`. `groups` stay in sight until the new ones
+/// are there.
+priv fn State.look_through(mut s: State, move root: str, move groups: Vec<core.Group>, move back: Option<PutBack>) -> Order {
+    if core.guarded(root, s.system) {
+        s.phase = .Refused { root: move root, why: .System, back: move back }
+        return .Stop
+    }
+    let ticket = s.ticket()
+    let job: Job = .Look { ticket, root: root.clone(), subfolders: s.subfolders }
+    s.phase = .Looking { shown: Shown { root: move root, groups: move groups }, ticket, seen: 0, back: move back }
+    .Work { job: move job }
+}
+
+priv fn State.found(mut s: State, ticket: u64, move plan: Result<core.Plan, core.Refused>) {
+    s.phase = match move std.mem.replace(mut s.phase, .Start) {
+        .Looking { shown, ticket: mine, back, .. } if mine == ticket => match move plan {
+            .Ok(p) => .Ready { plan: move p, back }
+            .Err(why) => .Refused { root: shown.root.clone(), why: .Closed { why }, back }
+        }
+        other => move other
+    }
+}
+
+priv fn State.ran(mut s: State, ticket: u64, move report: Result<core.Report, core.LogFailed>, move last: Last) -> Option<Order> {
+    let mine = match s.phase {
+        .Sorting { ticket: t, .. } | .Undoing { ticket: t, .. } => t
+        _ => return .None
+    }
+    if mine != ticket { return .None }
+    s.last = move last
+    match move std.mem.replace(mut s.phase, .Start) {
+        .Sorting { shown, all, .. } => {
+            s.phase = match report {
+                .Ok(r) => .Done { shown, all, report: r }
+                .Err(e) => .Halted { shown, why: e.why }
+            }
+            .None
+        }
+        .Undoing { shown, of, .. } => match report {
+            .Ok(r) => {
+                let Shown { root, groups } = move shown
+                .Some(s.look_through(move root, move groups, .Some(PutBack { root: move of, report: r })))
+            }
+            .Err(e) => {
+                s.phase = .Halted { shown, why: e.why }
+                .None
+            }
+        }
+        _ => .None
+    }
+}

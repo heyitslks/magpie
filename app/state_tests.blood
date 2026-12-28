@@ -1,0 +1,228 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+/// An answer that somebody still owes the window.
+@derive(Copy, Eq, Show)
+enum Owed { Look { ticket: u64 }, Run { ticket: u64 }, Memory, Dialog, Glance }
+
+struct World { s: State, owed: Vec<Owed> }
+
+priv fn a_plan(root: str, n: u64) -> core.Plan {
+    core.Plan {
+        root: root.clone()
+        moves: [core.Planned { from: "$i.png", folder: "png", name: "$i.png" } for i in 0..n]
+        groups: if n == 0 { [] } else { [core.Group { folder: "png", files: n }] }
+        skipped: core.Skipped {}
+    }
+}
+
+priv fn a_run(root: str, files: u64) -> Last { .Run { run: core.LastRun { root: root.clone(), files, at: 0 }, at: .None } }
+
+priv fn any_last(mut t: std.Tape) -> Last {
+    match t.pick(4) {
+        0 => .None
+        1 => .Unreadable { why: .Denied }
+        _ => a_run(["/a", "/b"][t.pick(2)], 1 + t.pick(9))
+    }
+}
+
+priv fn any_folder(mut t: std.Tape) -> str { ["/", "/a", "/b", "/c"][t.pick(4)].clone() }
+
+priv fn any_action(mut t: std.Tape) -> Action { [Action.Choose, .Subfolders, .Sort, .Undo, .Stop][t.pick(5)] }
+
+/// The answer to `owed`, with everything in it that can go well or wrong.
+priv fn answer(mut t: std.Tape, owed: Owed) -> Msg {
+    match owed {
+        .Memory => .Remembered { last: any_last(mut t) }
+        .Glance => .Seen { look: .Dark, now: .None }
+        .Dialog => match t.pick(4) {
+            0 => .NoDialog { why: "no dialog" }
+            1 => .Picked { folder: .None }
+            _ => .Picked { folder: .Some(any_folder(mut t)) }
+        }
+        .Look { ticket } => .Found { ticket, plan: if t.pick(4) == 0 { .Err(.Gone) } else { .Ok(a_plan("/a", t.pick(4))) } }
+        .Run { ticket } => .Ran {
+            ticket
+            report: if t.pick(4) == 0 { .Err(core.LogFailed { why: .Denied }) } else { .Ok(core.Report { moved: t.pick(5), stopped: t.bool() }) }
+            last: any_last(mut t)
+        }
+    }
+}
+
+/// Sends `m` and holds the new state against everything that must be true of it.
+priv fn check_send(mut w: World, move m: Msg) needs { std.test.Asserts } {
+    let before = w.s.clone()
+    let run_owed = w.owed.any { o => o is .Run { .. } }
+    let order = w.s.update(move m)
+    match order {
+        .None => {}
+        .Some(.Collect) | .Some(.Stop) => {}
+        .Some(.Glance) => { w.owed.push(.Glance) }
+        .Some(.Pick) => {
+            assert !run_owed
+            assert !(before.dialog is .Open)
+            w.owed.push(.Dialog)
+        }
+        .Some(.Work { job }) => {
+            assert !run_owed
+            assert w.s.tickets == before.tickets + 1
+            match job {
+                .Look { ticket, root, subfolders } => {
+                    assert ticket == w.s.tickets
+                    assert subfolders == w.s.subfolders
+                    assert w.s.root() == .Some(root.clone())
+                    w.owed.push(.Look { ticket })
+                }
+                .Sort { ticket, plan } => {
+                    assert ticket == w.s.tickets
+                    assert before.phase is .Ready { plan: on_screen, .. } && on_screen == plan
+                    assert plan.moves.len() > 0
+                    assert !(before.dialog is .Open)
+                    w.owed.push(.Run { ticket })
+                }
+                .Undo { ticket } => {
+                    assert ticket == w.s.tickets
+                    assert before.last is .Run { .. }
+                    assert !(before.dialog is .Open)
+                    w.owed.push(.Run { ticket })
+                }
+            }
+        }
+    }
+    match w.s.phase {
+        .Looking { ticket, .. } => assert w.owed.contains(.Look { ticket })
+        .Sorting { ticket, .. } | .Undoing { ticket, .. } => assert w.owed.contains(.Run { ticket })
+        _ => assert !w.owed.any { o => o is .Run { .. } }
+    }
+    assert (w.s.dialog is .Open) == w.owed.contains(.Dialog)
+}
+
+priv fn check_unmoved(mut w: World, move m: Msg) needs { std.test.Asserts } {
+    let before = w.s.clone()
+    assert w.s.update(move m) is .None
+    assert w.s == before
+}
+
+priv fn check_answer(mut w: World, mut t: std.Tape, at: u64) needs { std.test.Asserts } {
+    let owed = w.owed[at]
+    let m = answer(mut t, owed)
+    let current = match w.s.phase {
+        .Looking { ticket, .. } => owed == .Look { ticket }
+        .Sorting { ticket, .. } | .Undoing { ticket, .. } => owed == .Run { ticket }
+        _ => false
+    }
+    let _ = try w.owed.remove(at)
+    if owed is .Look { .. } && !current { check_unmoved(mut w, move m) } else { check_send(mut w, move m) }
+}
+
+test "no order of clicks and answers breaks a rule" (seed: u64, mut t: std.Tape) {
+    for _ in 0..20 {
+        let w = World { s: State { system: .Mac, look: .Light }, owed: [.Memory] }
+        for _ in 0..60 {
+            match t.pick(8) {
+                0 | 1 | 2 => {
+                    let what = any_action(mut t)
+                    if w.s.allows(what) { check_send(mut w, .Do { what }) } else { check_unmoved(mut w, .Do { what }) }
+                }
+                3 => check_send(mut w, [Msg.Poll, .Glance, .Resized][t.pick(3)].clone())
+                4 => check_unmoved(mut w, .Counted { ticket: w.s.tickets + 1, done: 7 })
+                5 => check_unmoved(mut w, .Ran { ticket: w.s.tickets + 1, report: .Ok(core.Report {}), last: .None })
+                _ => if w.owed.len() > 0 {
+                    let at = t.pick(w.owed.len())
+                    check_answer(mut w, mut t, at)
+                }
+            }
+        }
+        for _ in 0..200 {
+            if w.owed.len() == 0 { break }
+            check_answer(mut w, mut t, 0)
+        }
+        assert w.owed.len() == 0
+        assert !w.s.waiting()
+    }
+}
+
+priv fn started() -> State { State { system: .Mac, look: .Light, last: .None } }
+
+priv fn ready(n: u64) -> State {
+    let s = started()
+    let _ = s.update(.Given { folder: "/a" })
+    let _ = s.update(.Found { ticket: s.tickets, plan: .Ok(a_plan("/a", n)) })
+    s
+}
+
+test "a tick while looking starts over and drops the old answer" {
+    let s = started()
+    let _ = s.update(.Given { folder: "/a" })
+    let old = s.tickets
+    assert s.update(.Do { what: .Subfolders }) is .Some(.Work { job: .Look { subfolders: true, .. } })
+    let _ = s.update(.Found { ticket: old, plan: .Ok(a_plan("/a", 9)) })
+    assert s.phase is .Looking { .. }
+    let _ = s.update(.Found { ticket: s.tickets, plan: .Ok(a_plan("/a", 3)) })
+    assert s.phase is .Ready { plan, .. } && plan.moves.len() == 3
+}
+
+test "a folder of the system is refused and nobody looks through it" {
+    let s = started()
+    assert s.update(.Given { folder: "/" }) is .Some(.Stop)
+    assert s.phase is .Refused { why: .System, .. }
+}
+
+test "a plan without files cannot be sorted" {
+    assert !ready(0).allows(.Sort)
+    assert ready(1).allows(.Sort)
+}
+
+test "a run takes every control but Stop, and Stop works once" {
+    let s = ready(3)
+    assert s.update(.Do { what: .Sort }) is .Some(.Work { job: .Sort { .. } })
+    assert !s.allows(.Choose) && !s.allows(.Subfolders) && !s.allows(.Sort) && !s.allows(.Undo)
+    assert s.update(.Do { what: .Stop }) is .Some(.Stop)
+    assert !s.allows(.Stop)
+}
+
+test "a stopped run can be undone" {
+    let s = ready(3)
+    let _ = s.update(.Do { what: .Sort })
+    let _ = s.update(.Do { what: .Stop })
+    let _ = s.update(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 1, stopped: true }), last: a_run("/a", 1) })
+    assert s.phase is .Done { report: core.Report { moved: 1, stopped: true, .. }, .. }
+    assert s.allows(.Undo)
+}
+
+test "undo looks through the folder on screen again" {
+    let s = ready(3)
+    s.last = a_run("/b", 5)
+    assert s.update(.Do { what: .Undo }) is .Some(.Work { job: .Undo { .. } })
+    assert s.phase is .Undoing { of: "/b", all: 5, .. }
+    let next = s.update(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 5 }), last: .None })
+    assert next is .Some(.Work { job: .Look { root: "/a", .. } })
+    assert s.phase is .Looking { back: .Some(PutBack { root: "/b", .. }), .. }
+}
+
+test "undo without a folder on screen shows the folder that it put back" {
+    let s = started()
+    s.last = a_run("/b", 5)
+    let _ = s.update(.Do { what: .Undo })
+    let next = s.update(.Ran { ticket: s.tickets, report: .Ok(core.Report { moved: 5 }), last: .None })
+    assert next is .Some(.Work { job: .Look { root: "/b", .. } })
+}
+
+test "a log that fails ends the run and what was moved can still be undone" {
+    let s = ready(3)
+    let _ = s.update(.Do { what: .Sort })
+    let _ = s.update(.Ran { ticket: s.tickets, report: .Err(core.LogFailed { why: .Denied }), last: a_run("/a", 1) })
+    assert s.phase is .Halted { why: .Denied, .. }
+    assert s.allows(.Undo) && !s.allows(.Sort)
+}
+
+test "a dialog that is open or failed leaves the plan alone" {
+    let s = ready(3)
+    assert s.update(.Do { what: .Choose }) is .Some(.Pick)
+    assert !s.allows(.Choose) && !s.allows(.Sort)
+    let _ = s.update(.NoDialog { why: "no portal" })
+    assert s.dialog is .Failed { .. }
+    assert s.allows(.Sort)
+}
