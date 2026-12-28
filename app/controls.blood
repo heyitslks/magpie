@@ -54,6 +54,7 @@ pub fn button(mut v: ui.View<Msg>, paint: Paint, s: State, key: str, label: str,
         focus_for: v.scope_id().child(key)
     })
     v.button_box(key, label, .Hug, .Fixed { pt: height }, st, .Do { what })
+    press_once(mut v)
     if !on { v.describe(ui.DISABLED, "") }
 }
 
@@ -73,6 +74,7 @@ pub fn checkbox(mut v: ui.View<Msg>, paint: Paint, s: State, key: str, label: st
             pad: ui.Insets { left: size + gap, top: 5.0, right: 0.0, bottom: 5.0 }
         })
         v.button_box("action", label, .Hug, .Fill, st, .Do { what })
+        press_once(mut v)
         v.describe_switch(checked)
         if !on { v.describe(ui.DISABLED, "") }
         v.row("mark", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
@@ -96,6 +98,12 @@ pub fn checkbox(mut v: ui.View<Msg>, paint: Paint, s: State, key: str, label: st
             }
         }
     }
+}
+
+/// Lets a key that is held down press the button before this only once. `ui` presses it again with
+/// every repeat, and by then the button can mean something else.
+priv fn press_once(mut v: ui.View<Msg>) {
+    v.on_input { move e => if e.kind is .Key { key: .Enter | .Space, repeat: true } { .Take } else { .Pass } }
 }
 
 /// How far a run is, from 0 to 1. The words above it say the same, so a screen reader skips it.

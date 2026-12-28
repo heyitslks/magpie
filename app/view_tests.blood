@@ -26,6 +26,33 @@ priv fn Bench.press(mut b: Bench, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
     b.step()
 }
 
+/// Presses `key` as the system reports it, `repeat` while it is held down.
+priv fn Bench.key_event(mut b: Bench, key: i32, repeat: bool) needs { ui.WindowHost } {
+    let app = (b.s.clone(), std.mem.take(mut b.sent))
+    let ev = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: if repeat { ui.engine.MOD_REPEAT } else { 0 }, a: key, b: 0, t_ns: 1 }
+    let _ = b.shell.route_event_with(ev, mut b.scene, mut app, { app, mut v => draw(app.0, 0.0, mut v) }, { mut app, move m, move c =>
+        app.1.push(move m)
+        c
+    })
+    b.sent = move app.1
+    b.step()
+}
+
+/// Clicks into the middle of the control `id`.
+priv fn Bench.click(mut b: Bench, id: ui.Id) {
+    let r = b.scene.rect_of(id) ?? ui.Rect.zero()
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    let app = (b.s.clone(), std.mem.take(mut b.sent))
+    for ev in [ui.Input.Down { x, y }, .Up { x, y }] {
+        b.scene.input_with(mut app, ev, { app, mut v => draw(app.0, 0.0, mut v) }, { mut app, move m, move c =>
+            app.1.push(move m)
+            c
+        })
+    }
+    b.sent = move app.1
+    b.step()
+}
+
 /// What a screen reader says from top to bottom, without the boxes around it.
 priv fn Bench.said(b: Bench) -> Vec<str> {
     let out: Vec<str> = []
@@ -127,6 +154,31 @@ test "Tab passes over what is off" {
     assert b.scene.a11y.speak(b.scene.focused()) == "Stop, button"
     b.press(.Tab)
     assert b.scene.a11y.speak(b.scene.focused()) == "Stop, button"
+}
+
+test "a click presses each control once" {
+    let b = bench(gallery.state_of("ready-other-run")?)
+    let root = ui.key("root")
+    b.click(root.child("folder").child("top").child("change"))
+    b.click(root.child("folder").child("subfolders").child("action"))
+    b.click(root.child("footer").child("undo"))
+    b.click(root.child("footer").child("main"))
+    let did: Vec<Action> = []
+    for m in b.sent { if m is .Do { what } { did.push(what) } }
+    assert did == [.Choose, .Subfolders, .Undo, .Sort]
+}
+
+test "a key that is held down presses once" {
+    provide { ui.WindowHost } {
+        for key in [ui.engine.HOST_KEY_ENTER, ui.engine.HOST_KEY_SPACE] {
+            let b = bench(gallery.state_of("sorting")?)
+            b.press(.Tab)
+            b.key_event(key, false)
+            assert b.sent.len() == 1 && b.sent[0] is .Do { what: .Stop }
+            for _ in 0..5 { b.key_event(key, true) }
+            assert b.sent.len() == 1
+        }
+    }
 }
 
 test "a shortcut picks a folder" {
