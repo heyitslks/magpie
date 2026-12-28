@@ -15,6 +15,18 @@ priv struct FindData {
     short_name: [u16; 14]
 }
 
+/// `BY_HANDLE_FILE_INFORMATION`.
+@repr(C)
+priv struct HandleInfo {
+    attributes: u32 = 0
+    times: [u32; 6] = [0, 0, 0, 0, 0, 0]
+    volume: u32 = 0
+    size: [u32; 2] = [0, 0]
+    links: u32 = 0
+    index_high: u32 = 0
+    index_low: u32 = 0
+}
+
 priv shareable extern service WindowsDisk {
     @target(os: "windows")
     fn find_first(@ptr pattern: [u16], level: u32, mut data: FindData, search: u32, filter: u64, flags: u32) -> u64 = "FindFirstFileExW"
@@ -27,6 +39,12 @@ priv shareable extern service WindowsDisk {
     @target(os: "windows")
     fn move_file(@ptr from: [u16], @ptr to: [u16], flags: u32) -> i32 = "MoveFileExW"
     @target(os: "windows")
+    fn open(@ptr path: [u16], access: u32, share: u32, security: u64, how: u32, flags: u32, template: u64) -> u64 = "CreateFileW"
+    @target(os: "windows")
+    fn handle_info(file: u64, mut info: HandleInfo) -> i32 = "GetFileInformationByHandle"
+    @target(os: "windows")
+    fn close(file: u64) -> i32 = "CloseHandle"
+    @target(os: "windows")
     fn last_error() -> u32 = "GetLastError"
 }
 
@@ -34,7 +52,7 @@ priv const HIDDEN_OR_SYSTEM: u32 = 0x6
 priv const FOLDER: u32 = 0x10
 priv const REPARSE_POINT: u32 = 0x400
 priv const NO_ATTRIBUTES: u32 = 0xFFFF_FFFF
-priv const NO_SEARCH: u64 = 0xFFFF_FFFF_FFFF_FFFF
+priv const NO_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 /// `path` with the prefix that makes Windows take it as it stands. Without it, Windows drops a dot
 /// or a space from the end of a name and so reaches another file, takes `con` or `aux` for a
@@ -90,7 +108,7 @@ priv fn windows_list(folder: str) -> core.Listing needs { WindowsDisk } fails { 
     let search = WindowsDisk.find_first(pattern, basic, mut data, 0, 0, large_fetch)
     let why = windows_errno()
     keep(pattern)
-    if search == NO_SEARCH {
+    if search == NO_HANDLE {
         // The root of an empty drive has not even the entries `.` and `..`.
         if why.code == std.os.ENOENT && WindowsDisk.attributes(wide(folder)?) != NO_ATTRIBUTES { return found }
         fail why
@@ -122,4 +140,22 @@ priv fn windows_kind(attributes: u32, tag: u32) -> core.Kind {
         if tag >= first_special && tag <= last_special { return .Special }
     }
     if attributes & FOLDER != 0 { .Folder } else { .File }
+}
+
+/// The identity of the entry at `path` where the file system has only the older, shorter numbers,
+/// as FAT and exFAT do.
+priv fn windows_short_identity(path: str) -> core.Identity needs { WindowsDisk } fails { std.os.Errno } {
+    let read_attributes: u32 = 0x80
+    let share_all: u32 = 0x7
+    let open_existing: u32 = 3
+    let folders_and_links_too: u32 = 0x0220_0000
+    let file = WindowsDisk.open(wide(path)?, read_attributes, share_all, 0, open_existing, folders_and_links_too, 0)
+    if file == NO_HANDLE { fail windows_errno() }
+    let info = HandleInfo {}
+    let known = WindowsDisk.handle_info(file, mut info) != 0
+    let _ = WindowsDisk.close(file)
+    let index = info.index_low.to_u64() | (info.index_high.to_u64() << 32)
+    // FAT gives 0 to the root of the drive alone. A server that has no numbers gives 0 to all.
+    if !known || index == 0 && !std.path.is_root_in(.Windows, path) { fail std.os.Errno { code: std.os.ENOTSUP } }
+    core.Identity { volume: info.volume.to_u64(), low: index }
 }

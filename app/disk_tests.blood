@@ -237,6 +237,19 @@ test "paths of more than 260 characters work" {
     }
 }
 
+test "a whole drive is a folder like any other" {
+    provide { std.sys.Host, std.os.Libc, UnixDisk, WindowsDisk, Files.Live } {
+        let root = if std.os.target() is .Windows { "C:\\" } else { "/" }
+        let entries = core.Files.list(root)?.entries
+        let ids: Vec<core.Identity> = [core.Files.identity(root)?]
+        for e in entries {
+            if e.kind is .Folder && (try core.Files.identity("$root${e.name}")) is .Ok(id) && id.volume == ids[0].volume { ids.push(id) }
+        }
+        assert entries.any({ e => e.kind is .Folder })
+        assert ids.all({ id => ids.filter({ other => other == id }).len() == 1 })
+    }
+}
+
 test "a folder that is not there is gone, and a file is no folder" {
     provide { DiskTest } {
         std.test.with_temp_dir("disk") { root =>

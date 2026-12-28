@@ -17,7 +17,7 @@ priv shareable extern service UnixDisk {
 ///
 /// An identity stays the same for as long as the drive is connected and the file is not moved.
 /// Most file systems keep it for good, but on FAT and exFAT it can change with a move or with a new
-/// connection, on the Mac for example for every empty file.
+/// connection: on Windows for every file, on the Mac for every empty one.
 pub layer Files.Live: core.Files needs { std.os.Libc, std.sys.Fs, UnixDisk, WindowsDisk } {
     fn list(folder: str) -> core.Listing fails { core.Refused } {
         if std.os.target() is .Windows {
@@ -28,12 +28,16 @@ pub layer Files.Live: core.Files needs { std.os.Libc, std.sys.Fs, UnixDisk, Wind
     }
 
     fn identity(path: str) -> core.Identity fails { core.Refused } {
-        let found = try { std.sys.stat_meta(std.os.lstat(exact(path))?) } catch {
+        try {
+            if std.sys.stat_meta(std.os.lstat(exact(path))?).file_id() is .Some(id) {
+                return core.Identity { volume: id.dev, low: id.low, high: id.high }
+            }
+            // Without a number of its own, every file of the volume would pass for the same one.
+            if !(std.os.target() is .Windows) { fail std.os.Errno { code: std.os.ENOTSUP } }
+            windows_short_identity(path)?
+        } catch {
             std.os.Errno { code } => fail refused(code)
         }
-        // Without a number of its own, every file of the volume would pass for the same one.
-        let .Some(id) = found.file_id() else { fail refused(std.os.ENOTSUP) }
-        core.Identity { volume: id.dev, low: id.low, high: id.high }
     }
 
     fn move_new(from: str, to: str) fails { core.Refused } {

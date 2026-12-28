@@ -14,7 +14,7 @@ Package {
         symbols: [
             "renamex_np"
             "renameat2"
-            "FindFirstFileExW", "FindNextFileW", "FindClose", "GetFileAttributesW", "MoveFileExW", "GetLastError"
+            "FindFirstFileExW", "FindNextFileW", "FindClose", "GetFileAttributesW", "MoveFileExW", "CreateFileW", "GetFileInformationByHandle", "CloseHandle", "GetLastError"
             "pthread_main_np", "objc_autoreleasePoolPush", "objc_autoreleasePoolPop"
             "NSApplication", "sharedApplication"
             "NSOpenPanel", "openPanel", "setCanChooseFiles:", "setCanChooseDirectories:", "setCanCreateDirectories:"
