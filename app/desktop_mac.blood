@@ -1,0 +1,106 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+@derive(Copy)
+@repr(transparent)
+priv struct ObjcClass { priv raw: u64 }
+
+/// An Objective-C object that the autorelease pool frees.
+@derive(Copy)
+@repr(transparent)
+priv struct ObjcObject { priv raw: u64 }
+
+@derive(Copy)
+@repr(transparent)
+priv struct ObjcPool { priv raw: u64 }
+
+priv shareable extern service MacDesktop {
+    @target(os: "macos")
+    fn is_main_thread() -> i32 = "pthread_main_np"
+    @target(os: "macos")
+    fn open_pool() -> ObjcPool = "objc_autoreleasePoolPush"
+    @target(os: "macos")
+    fn close_pool(pool: ObjcPool) = "objc_autoreleasePoolPop"
+
+    @target(os: "macos")
+    @objc_class("NSApplication")
+    fn application_class() -> ObjcClass
+    @target(os: "macos")
+    @objc("sharedApplication")
+    fn application(class: ObjcClass) -> ObjcObject
+
+    @target(os: "macos")
+    @objc_class("NSOpenPanel")
+    fn panel_class() -> ObjcClass
+    @target(os: "macos")
+    @objc("openPanel")
+    fn panel(class: ObjcClass) -> Option<ObjcObject>
+    @target(os: "macos")
+    @objc("setCanChooseFiles:")
+    fn choose_files(panel: ObjcObject, yes: bool)
+    @target(os: "macos")
+    @objc("setCanChooseDirectories:")
+    fn choose_folders(panel: ObjcObject, yes: bool)
+    @target(os: "macos")
+    @objc("setCanCreateDirectories:")
+    fn create_folders(panel: ObjcObject, yes: bool)
+    @target(os: "macos")
+    @objc("runModal")
+    fn run(panel: ObjcObject) -> i64
+    @target(os: "macos")
+    @objc("URL")
+    fn url(panel: ObjcObject) -> Option<ObjcObject>
+    @target(os: "macos")
+    @objc("fileSystemRepresentation")
+    fn path(url: ObjcObject) -> Option<std.ffi.CStr>
+
+    @target(os: "macos")
+    @objc_class("NSUserDefaults")
+    fn defaults_class() -> ObjcClass
+    @target(os: "macos")
+    @objc("standardUserDefaults")
+    fn defaults(class: ObjcClass) -> ObjcObject
+    @target(os: "macos")
+    @objc("stringForKey:")
+    fn setting(defaults: ObjcObject, key: ObjcObject) -> Option<ObjcObject>
+    @target(os: "macos")
+    @objc_class("NSString")
+    fn string_class() -> ObjcClass
+    @target(os: "macos")
+    @objc("stringWithUTF8String:")
+    fn string(class: ObjcClass, text: std.ffi.CStr) -> ObjcObject
+    @target(os: "macos")
+    @objc("UTF8String")
+    fn text(string: ObjcObject) -> Option<std.ffi.CStr>
+}
+
+/// AppKit ends the program if it is asked for a window on another thread than the main one, so this
+/// asks first.
+priv fn mac_pick_folder() -> Option<str> needs { MacDesktop } fails { NoDialog } {
+    if MacDesktop.is_main_thread() == 0 { fail NoDialog { why: "the dialog must open on the main thread" } }
+    let pool = MacDesktop.open_pool()
+    defer MacDesktop.close_pool(pool)
+    let _ = MacDesktop.application(MacDesktop.application_class())
+    let .Some(panel) = MacDesktop.panel(MacDesktop.panel_class()) else { fail NoDialog { why: "macOS gave no dialog" } }
+    MacDesktop.choose_files(panel, false)
+    MacDesktop.choose_folders(panel, true)
+    MacDesktop.create_folders(panel, true)
+    let ok: i64 = 1
+    if MacDesktop.run(panel) != ok { return .None }
+    let .Some(url) = MacDesktop.url(panel) else { return .None }
+    let .Some(path) = MacDesktop.path(url) else { fail NoDialog { why: "the picked folder has no path" } }
+    .Some(path.to_str() catch { std.Malformed { .. } => fail NoDialog { why: "the name of the picked folder is not Unicode" } })
+}
+
+priv fn mac_look() -> Look needs { MacDesktop } {
+    let pool = MacDesktop.open_pool()
+    defer MacDesktop.close_pool(pool)
+    let key = MacDesktop.string(MacDesktop.string_class(), c"AppleInterfaceStyle")
+    let defaults = MacDesktop.defaults(MacDesktop.defaults_class())
+    // The setting exists only while the system is dark.
+    let .Some(style) = MacDesktop.setting(defaults, key) else { return .Light }
+    let .Some(text) = MacDesktop.text(style) else { return .Light }
+    if (try text.to_str()) == .Ok("Dark") { .Dark } else { .Light }
+}

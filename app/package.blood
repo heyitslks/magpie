@@ -15,6 +15,22 @@ Package {
             "renamex_np"
             "renameat2"
             "FindFirstFileExW", "FindNextFileW", "FindClose", "GetFileAttributesW", "MoveFileExW", "GetLastError"
+            "pthread_main_np", "objc_autoreleasePoolPush", "objc_autoreleasePoolPop"
+            "NSApplication", "sharedApplication"
+            "NSOpenPanel", "openPanel", "setCanChooseFiles:", "setCanChooseDirectories:", "setCanCreateDirectories:"
+            "runModal", "URL", "fileSystemRepresentation"
+            "NSUserDefaults", "standardUserDefaults", "stringForKey:"
+            "NSString", "stringWithUTF8String:", "UTF8String"
+            "magpie_pick_folder", "RegGetValueW"
+            "dbus_*", "strstr"
         ]
+        linux: Link { libs: ["dbus-1"] }
+        macos: Link { frameworks: ["AppKit"] }
+        windows: Link {
+            c_sources: ["dialog_windows.c"]
+            c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DUNICODE", "-D_UNICODE"]
+            libs: ["advapi32", "ole32", "shell32", "user32", "uuid"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
     }
 }

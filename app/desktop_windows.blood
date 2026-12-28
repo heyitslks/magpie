@@ -1,0 +1,35 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+priv shareable extern service WindowsDesktop {
+    @target(os: "windows")
+    fn pick_folder(@ptr mut path: [u16], units: u32) -> i32 = "magpie_pick_folder"
+    @target(os: "windows")
+    fn registry_value(root: u64, @ptr key: [u16], @ptr name: [u16], flags: u32, kind: u64, @ptr mut value: [u32], @ptr mut bytes: [u32]) -> i32 = "RegGetValueW"
+}
+
+priv fn windows_pick_folder() -> Option<str> needs { WindowsDesktop } fails { NoDialog } {
+    // No path of Windows is longer.
+    let path: [u16; 32768] = [0; 32768]
+    let units = WindowsDesktop.pick_folder(mut path, 32768)
+    if units < 0 { fail NoDialog { why: "Windows gave no dialog (error $units)" } }
+    if units == 0 { return .None }
+    .Some(std.sys.utf16_slice_to_utf8(path[0..units.to_u64()]) catch {
+        std.sys.Utf16Invalid { .. } => fail NoDialog { why: "the name of the picked folder is not Unicode" }
+    })
+}
+
+priv fn windows_look() -> Look needs { WindowsDesktop } {
+    let current_user: u64 = 0xFFFF_FFFF_8000_0001
+    let only_numbers: u32 = 0x10
+    let key = std.sys.utf8_to_utf16_nul("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
+    let name = std.sys.utf8_to_utf16_nul("AppsUseLightTheme")
+    let light: [u32; 1] = [1]
+    let bytes: [u32; 1] = [4]
+    let failed = WindowsDesktop.registry_value(current_user, key, name, only_numbers, 0, mut light, mut bytes)
+    keep(key)
+    keep(name)
+    if failed == 0 && light[0] == 0 { .Dark } else { .Light }
+}

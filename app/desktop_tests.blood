@@ -1,0 +1,46 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+test "the portal's URI becomes the path of the folder" {
+    assert path_of_uri("file:///home/ada/Downloads")? == "/home/ada/Downloads"
+    assert path_of_uri("file://localhost/srv")? == "/srv"
+    assert path_of_uri("file:///")? == "/"
+    assert path_of_uri("file:///home/ada/Meine%20Bilder/%C3%9Cber%20%F0%9F%90%A6")? == "/home/ada/Meine Bilder/Über 🐦"
+    assert path_of_uri("file:///a+b/100%25")? == "/a+b/100%"
+    for bad in ["", "/home/ada", "file://server/share", "smb://server/share", "file:///caf%E9", "file:///a%2"] {
+        assert (try path_of_uri(bad)) is .Err(_)
+    }
+}
+
+test "the address of the bus comes from the system, or else from the user's runtime folder" {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("DBUS_SESSION_BUS_ADDRESS", "unix:abstract=x"), ("XDG_RUNTIME_DIR", "/run/user/1000")])?) } {
+        assert bus_address() == .Some("unix:abstract=x")
+    }
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("XDG_RUNTIME_DIR", "/run/us,er")])?) } {
+        assert bus_address() == .Some("unix:path=%2Frun%2Fus%2Cer/bus")
+    }
+    provide { std.sys.Env.Empty } {
+        assert bus_address() is .None
+    }
+}
+
+@target(os: "linux")
+test "without a bus there is no dialog, and the look is light" {
+    provide { std.sys.Host, LinuxDesktop, MacDesktop, WindowsDesktop } {
+        for address in ["", "unix:path=/nowhere/bus", "nonsense"] {
+            provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("DBUS_SESSION_BUS_ADDRESS", address.clone())])?), Desktop.Live } {
+                assert (try Desktop.pick_folder()) is .Err(_)
+                assert Desktop.look() is .Light
+            }
+        }
+    }
+}
+
+@target(os: "macos", os: "windows")
+test "the look can be asked for" {
+    provide { std.sys.Host, LinuxDesktop, MacDesktop, WindowsDesktop, Desktop.Live } {
+        assert Desktop.look() == Desktop.look()
+    }
+}
