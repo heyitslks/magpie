@@ -1,0 +1,27 @@
+app/disk.blood
+  s_b67c6b5320ff80::t_be9b14e15e8d15 6-7,13-14,29
+app/disk_mac.blood
+  s_b67c6b5320ff80::t_1fd9f6e4b6ee77 1-106
+app/disk_tests.blood
+  s_b67c6b5320ff80::t_523e2e5266548f 173-260
+app/package.blood
+  s_b67c6b5320ff80::t_774c054c442381 19
+docs/ARCHITECTURE.md
+  s_b67c6b5320ff80::t_e8ab703aeecf9e 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b2e5d942f04ea818937c4c76f808756d74f4381bd1ad8728ac252d3d4750d1b0",
+  "prompts": {},
+  "sessions": {
+    "s_b67c6b5320ff80": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa8feeca-1b81-474b-a021-3c63c3604e2d",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
