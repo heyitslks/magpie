@@ -219,6 +219,7 @@ test "only the list grows with the window" {
     assert small.y == large.y
 }
 
+@tag("tape")
 test "a long path loses its middle" (seed: u64, mut t: std.Tape) {
     for _ in 0..40 {
         let widths = t.vec<f32>(60) { mut t => 1.0 + t.pick(12).to_f32() }

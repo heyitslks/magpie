@@ -137,6 +137,7 @@ priv fn check_answer(mut w: World, mut t: std.Tape, at: u64) needs { std.test.As
     if owed is .Look { .. } && !current { check_unmoved(mut w, move m) } else { check_send(mut w, move m) }
 }
 
+@tag("tape")
 test "no order of clicks and answers breaks a rule" (seed: u64, mut t: std.Tape) {
     for _ in 0..20 {
         let w = World { s: State { system: .Mac, look: .Light }, owed: [.Memory] }
