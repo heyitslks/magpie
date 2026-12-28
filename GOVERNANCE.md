@@ -41,6 +41,6 @@ A person who takes over needs ownership of the repository `heyitslks/magpie` on 
 
 - A release needs no signing key. The release workflow signs with Sigstore, with the identity of the workflow run. magpie has no certificate from Apple or Microsoft that could expire.
 - The project has no domain, no package registry account, and no paid service.
-- Every setting that CI and the release depend on is in the repository, except the settings of the repository on GitHub, such as the branch ruleset. The owner of the repository controls those.
+- Every setting that CI and the release depend on is in the repository, except the settings of the repository on GitHub. The owner of the repository controls those.
 
 Today the maintainer has not named a successor, and no second person owns the repository. Until then, the project depends on one person. The Apache License 2.0 lets anyone continue magpie from a fork. The signatures of a fork's releases name the fork's repository, not this one.
