@@ -11,8 +11,6 @@ priv struct Work {
     start: Option<Line>
     /// Whether the log ends in the middle of a line.
     cut: bool = false
-    /// How many operations took place.
-    steps: u64 = 0
     /// The first number to try for a name that was taken before.
     next: Map<str, u64> = Map.new()
 }
@@ -47,7 +45,6 @@ priv fn place(mut w: Work, from: str, dir: str, name: str, first: u64, line: str
             w.next.insert(wish, n)
             break .Err(why)
         }
-        w.steps += 1
         w.next.insert(wish, n + 1)
         w.tree.kinds.remove(from)
         w.tree.kinds.insert(to.clone(), .File)

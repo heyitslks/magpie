@@ -74,8 +74,9 @@ test "a log that magpie did not write moves nothing" {
         // Steps that are not there, or that are done already.
         "$RUN$MOVE{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":1,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
         "$RUN$MOVE{\"undo\":{\"happened\":false}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
-        "$RUN{\"make\":{\"folder\":\"png\"}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
-        "$RUN$MOVE{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
+        "$RUN{\"make\":{\"folder\":\"png\"}}\n{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
+        "$RUN$MOVE{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n", "$RUN$MOVE{\"undo\":{\"happened\":true}}\n$MOVE",
+        "$RUN$MOVE{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
     ] {
         let w = World.on(Manners {}).with(["png/a.png", "a", "in/b.png"])
         let before = w.tree()

@@ -67,6 +67,8 @@ struct World {
     dead: bool = false
     /// Before the change with this number, somebody else puts a file under the name it is about.
     thief: Option<u64> = .None
+    /// The files of somebody else, and where they are.
+    theirs: Vec<(u64, str)> = []
 }
 
 fn World.root(w: World) -> str { if w.manners.windows { "C:\\Users\\ada\\In" } else { "/home/ada/in" } }
@@ -254,6 +256,13 @@ priv fn World.leave(mut w: World, at: u64) {
     w.things[at].up = .None
 }
 
+priv fn World.steal(mut w: World, path: str) fails { Refused } {
+    if w.thief != .Some(w.changes) || w.find(path) is .Some(_) { return }
+    let (up, name) = w.place(path)?
+    let at = w.add(.Some(up), name, .File)
+    w.theirs.push((w.things[at].token, path.clone()))
+}
+
 priv fn World.move_new(mut w: World, from: str, to: str) fails { Refused } {
     w.calls += 1
     if w.dies() && w.cut is .Half && !w.manners.steady && w.find(from) is .Some(_) && w.find(to) is .None {
@@ -261,10 +270,7 @@ priv fn World.move_new(mut w: World, from: str, to: str) fails { Refused } {
         let husk = w.add(.Some(up), name, .File)
         w.things[husk].token = 0
     }
-    if w.thief == .Some(w.changes) && w.find(to) is .None {
-        let (up, name) = w.place(to)?
-        w.add(.Some(up), name, .File)
-    }
+    w.steal(to)?
     if !w.turns() { fail .Denied }
     let .Some(at) = w.find(from) else { fail .Gone }
     if w.find(to) is .Some(_) { fail .Taken }
@@ -283,10 +289,7 @@ priv fn World.move_new(mut w: World, from: str, to: str) fails { Refused } {
 
 priv fn World.make_folder(mut w: World, path: str) fails { Refused } {
     w.calls += 1
-    if w.thief == .Some(w.changes) && w.find(path) is .None {
-        let (up, name) = w.place(path)?
-        w.add(.Some(up), name, .File)
-    }
+    w.steal(path)?
     if !w.turns() { fail .Denied }
     if w.find(path) is .Some(_) { fail .Taken }
     let (up, name) = w.place(path)?
@@ -357,6 +360,11 @@ fn World.plan_until(mut w: World, subfolders: bool, go: |u64| -> bool) -> Plan f
     let result = try { provide { Files.Memory(shared) } { plan(root, subfolders, go)? } }
     w.take_back(move shared)
     result?
+}
+
+/// Whether each file of somebody else is where they put it.
+fn World.is_theirs_untouched(w: World) -> bool {
+    w.theirs.all({ file => w.find(file.1) is .Some(at) && w.things[at].token == file.0 })
 }
 
 fn World.sort(mut w: World, p: Plan) -> Report fails { LogFailed } { w.sort_until(p, { _ => true })? }

@@ -48,18 +48,12 @@ priv fn carry(mut w: Work, mut folders: Map<str, Option<Refused>>, m: Planned) -
     let id = match (try file_at(mut w.tree, m.from)) { .Ok(id) => id, .Err(why) => return .Err(why) }
     let from = m.from.clone()
     if !folders.contains(m.folder) {
-        // The file itself may have the name of the folder it belongs in.
-        let aside = (try Files.identity(full(w.tree.root, m.folder))) is .Ok(holder) && holder == id
-        if aside {
+        // The file itself may have the name of the folder it belongs in. If that folder cannot be
+        // made, the file keeps its number until an undo.
+        if (try Files.identity(full(w.tree.root, m.folder))) is .Ok(holder) && holder == id {
             match move_to(mut w, from, id, "", m.name, 1)? { .Ok(at) => from = at.path, .Err(why) => return .Err(why) }
         }
-        let refused = open_folder(mut w, m.folder)?
-        folders.insert(m.folder.clone(), refused)
-        if aside && refused is .Some(_) {
-            let step = w.steps - 1
-            let _ = w.next.remove(m.name)
-            let _ = place(mut w, from, "", m.name, 0, { to => back(step, to, id) })?
-        }
+        folders.insert(m.folder.clone(), open_folder(mut w, m.folder)?)
     }
     if folders.get_cloned(m.folder) is .Some(.Some(why)) { return .Err(why) }
     match move_to(mut w, from, id, m.folder, m.name, 0)? { .Ok(at) => .Ok(at.number), .Err(why) => .Err(why) }
@@ -82,7 +76,6 @@ priv fn open_folder(mut w: Work, name: str) -> Option<Refused> needs { Files, Lo
         // Somebody else may have made it a moment ago.
         return if why is .Taken && (try has_folder(mut w.tree, name)) is .Ok(true) { .None } else { .Some(why) }
     }
-    w.steps += 1
     w.tree.kinds.insert(name.clone(), .Folder)
     .None
 }

@@ -127,3 +127,62 @@ test "a run that dies anywhere, and undos that die too, lose nothing" {
         report.failed == 0 && report.moved <= all.moved && w.is_back(before)
     }
 }
+
+/// Whether everything of `before` still exists, wherever it is now.
+priv fn World.has_all(w: World, before: Vec<Spot>) -> bool {
+    let tokens: Set<u64> = Set.new()
+    for spot in w.tree() { tokens.insert(spot.token) }
+    before.all({ spot => tokens.contains(spot.token) })
+}
+
+test "whatever others do to the names while a run or an undo goes on, no file is lost and none of theirs moves" {
+    verify.property(name: "thief", seed: 4, trials: 4000) { mut t =>
+        let w = draw_world(mut t)
+        let before = w.tree()
+        let .Ok(p) = (try w.plan(true)) else { return false }
+        w.thief = .Some(t.pick(2 * p.moves.len() + 6))
+        t.show("tree", "${w.manners} ${w.thief} ${w.paths()}")
+        let .Ok(run) = (try w.sort(p)) else { return false }
+        t.show("after", "${w.paths()} $run")
+        if !w.has_all(before) || !w.is_theirs_untouched() || run.moved + run.failed != p.moves.len() { return false }
+        w.thief = .Some(w.changes + t.pick(2 * p.moves.len() + 2))
+        let .Ok(back) = (try w.undo()) else { return false }
+        t.show("undone", "${w.paths()} ${w.theirs} $back")
+        // A file that made way for a folder counts as failed when that folder could not be made.
+        w.has_all(before) && w.is_theirs_untouched() && back.moved >= run.moved && back.failed == 0 && w.log is .None
+    }
+}
+
+test "whatever the user does between a run and its undo, no file is lost" {
+    verify.property(name: "meddling", seed: 5, trials: 4000) { mut t =>
+        let w = draw_world(mut t)
+        let .Ok(p) = (try w.plan(true)) else { return false }
+        t.show("tree", "${w.manners} ${w.paths()}")
+        let .Ok(_) = (try w.sort(p)) else { return false }
+        for _ in 0..1 + t.pick(4) {
+            let paths = w.paths()
+            if paths.len() == 0 { break }
+            let path = paths[t.pick(paths.len())].clone()
+            match t.pick(3) {
+                0 => w.delete(path),
+                1 => {
+                    w.delete(path)
+                    let (dir, name) = parted(path)
+                    let up = if dir == "" { 0 } else { w.at(dir) }
+                    let _ = w.add(.Some(up), name, [Kind.File, .Folder, .Special][t.pick(3)])
+                },
+                _ => {
+                    let at = w.at(path)
+                    w.things[at].shut = !w.things[at].shut
+                },
+            }
+        }
+        let before = w.tree()
+        t.show("meddled", "${w.paths()}")
+        let .Ok(first) = (try w.undo()) else { return false }
+        t.show("undone", "${w.paths()} $first")
+        let files = [spot.clone() for spot in before if !(spot.kind is .Folder)]
+        let .Ok(left) = (try w.last_run()) else { return false }
+        w.has_all(files) && (left is .None) == (first.failed == 0)
+    }
+}

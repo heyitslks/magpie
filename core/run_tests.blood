@@ -79,6 +79,27 @@ test "nothing moves through a link, and nothing takes the place of a file that s
     assert w.paths() == ["a.png", "b.png", "c.jpg", "elsewhere", "jpg", "png", "txt", "txt/d.txt"]
 }
 
+test "files stay out of a folder that magpie may not look into" {
+    let w = World.on(Manners {}).with(["a.png", "b.jpg", "png/"])
+    let shut = w.at("png")
+    w.things[shut].shut = true
+    assert sorted(mut w)? == Report { moved: 1, failed: 1, why: .Some(.Denied) }
+    assert w.paths() == ["a.png", "jpg", "jpg/b.jpg", "png"]
+}
+
+test "a file that made way for a folder that cannot be made gets its name back from the undo" {
+    let w = World.on(Manners {}).with(["other", "README", "a.png"])
+    let before = w.tree()
+    let p = w.plan(false)?
+    // The changes of the run: start, its line, two for the file that makes way, the line of the folder.
+    w.thief = .Some(5)
+    assert w.sort(p)? == Report { moved: 1, failed: 2, why: .Some(.Taken) }
+    assert w.paths() == ["README", "other", "other (1)", "png", "png/a.png"]
+    w.delete("other")
+    assert w.undo()? == Report { moved: 2 }
+    assert w.tree() == before
+}
+
 test "a file that goes away between the plan and the run fails, and the run goes on" {
     let w = World.on(Manners {}).with(["a.png", "b.png", "c.png"])
     let p = w.plan(false)?
