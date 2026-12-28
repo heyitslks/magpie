@@ -41,7 +41,10 @@ priv fn show(folder: Option<str>, picture: bool) -> bool
             window(s, top, mut sh)
             sh.every("glance", std.time.seconds(2), .Glance)
             if s.waiting() { sh.every("poll", std.time.millis(33), .Poll) }
-        }, { _w, s, mut v => draw(s, top, mut v) }, { mut s, move m, mut _c => step = wires.tell(mut s, move m) }) {
+        }, { _w, s, mut v => draw(s, top, mut v) }, { mut s, move m, mut _c =>
+            // Without a screen, the window presses keys by itself. A picture must not act on them.
+            if !picture { step = wires.tell(mut s, move m) }
+        }) {
             if !r.is_open(ui.app.MAIN) && r.open_error_count() > 0 {
                 opened = false
                 break
