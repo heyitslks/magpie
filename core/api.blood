@@ -82,6 +82,3 @@ pub fn undo(go: |u64, u64| -> bool) -> Report needs { Files, Log } fails { LogFa
 
 @derive(Copy, Eq, Show)
 pub enum System { Mac, Windows, Linux }
-
-/// Whether `root` holds the operating system itself. magpie refuses to sort such a folder.
-pub fn guarded(root: str, _system: System) -> bool { root == "/" }
