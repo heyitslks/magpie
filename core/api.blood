@@ -48,15 +48,6 @@ pub struct Report {
 @derive(Eq, Show)
 pub struct LastRun { pub root: str, pub files: u64, pub at: i64 }
 
-/// Looks through `root` and decides what a run would do. `go` hears how many files were seen so
-/// far, and ends the search by answering false.
-pub fn plan(root: str, subfolders: bool, go: |u64| -> bool) -> Plan needs { Files } fails { Refused } {
-    let _ = go(0)
-    let _ = Files.list(root)?
-    let _ = subfolders
-    Plan { root: root.clone(), moves: [], groups: [], skipped: Skipped {} }
-}
-
 /// Moves what `p` says and logs every move first. `at` is the time of the run in seconds since 1970.
 /// `go` hears how many files are done, and ends the run by answering false.
 pub fn sort(p: Plan, at: i64, go: |u64| -> bool) -> Report needs { Files, Log } fails { LogFailed } {

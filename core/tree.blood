@@ -1,0 +1,13 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+/// Whether the paths of `root` follow the rules of Windows. A path that starts with `/` cannot be a
+/// whole one there.
+priv fn windows(root: str) -> bool { std.path.host_flavor() is .Windows || !root.starts_with("/") }
+
+/// The path for the disk of `path` below `root`. An empty `path` stands for `root` itself.
+priv fn full(root: str, path: str) -> str {
+    if windows(root) { std.path.join_in(.Windows, root, path.replace("/", "\\")) } else { std.path.join(root, path) }
+}

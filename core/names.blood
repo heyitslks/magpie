@@ -1,0 +1,85 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+/// The names of files and folders, and the paths below the folder of a run. Such a path has `/`
+/// between its names on every system. Only `full` turns it into a path for the disk.
+namespace core
+
+/// A name that can stand in a folder.
+priv type Name = str where is_name(self)
+
+/// A path from the folder of a run to something in it, which can never lead out of that folder.
+priv type Below = str where is_below(self)
+
+priv fn is_name(name: str) -> bool {
+    let bytes: [u8] = name
+    for c in bytes { if c == '/' { return false } }
+    is_below(name)
+}
+
+priv fn is_below(path: str) -> bool {
+    let bytes: [u8] = path
+    let len: u64 = 0
+    let dots: u64 = 0
+    for c in bytes {
+        if c == '/' {
+            // An empty name, `.` or `..`.
+            if len == dots && len <= 2 { return false }
+            len = 0
+            dots = 0
+        } else {
+            if c == 0 { return false }
+            len += 1
+            if c == '.' { dots += 1 }
+        }
+    }
+    len != dots || len > 2
+}
+
+/// Where files go whose extension cannot name a folder, or that have none.
+priv const OTHER: str = "other"
+
+/// Names that Windows keeps for devices, in every folder.
+priv const DEVICES: [str; 30] = [
+    "aux", "con", "conin$$", "conout$$", "nul", "prn",
+    "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "com¹", "com²", "com³",
+    "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9", "lpt¹", "lpt²", "lpt³",
+]
+
+/// What Windows allows in no name, besides control characters.
+priv const FORBIDDEN: [u32; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*']
+
+/// The text after the last dot of `name`, if it can name a folder on every system.
+priv fn extension(name: str) -> Option<str> {
+    let dot = std.text.rfind(name, ".") ?? 0
+    if dot == 0 || dot + 1 == name.len() { return .None }
+    let end: view str = name[dot + 1..]
+    for c in end.chars() {
+        let control = c < ' ' || (c >= 0x7F && c < 0xA0)
+        if control || std.text.is_whitespace(c) || FORBIDDEN.any({ f => f == c }) { return .None }
+    }
+    .Some(end.to_owned())
+}
+
+/// The folder that a file called `name` belongs in.
+priv fn folder_of(name: str) -> str {
+    let .Some(end) = extension(name) else { return OTHER }
+    let folder = std.text.lower(end)
+    if DEVICES.any({ device => device == folder }) { "${folder}_" } else { folder }
+}
+
+/// `name` with a number before its extension, or `name` itself for 0.
+priv fn numbered(name: str, n: u64) -> str {
+    if n == 0 { return name.clone() }
+    let .Some(end) = extension(name) else { return "$name ($n)" }
+    "${name[..name.len() - end.len() - 1]} ($n).$end"
+}
+
+/// The path of `name` in the folder `dir`, which is empty for the folder of the run.
+priv fn under(dir: str, name: str) -> str { if dir == "" { name.clone() } else { "$dir/$name" } }
+
+/// The folder that `path` is in, and its name there.
+priv fn parted(path: str) -> (str, str) {
+    let slash = std.text.rfind(path, "/") ?? return ("", path.clone())
+    (path[..slash].clone(), path[slash + 1..].clone())
+}

@@ -1,0 +1,84 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace core
+
+/// Extensions of folders that macOS shows as one file.
+priv const BUNDLES: [str; 57] = [
+    "abbu", "aplibrary", "app", "appex", "band", "bundle", "cocatalog", "colorsync", "component", "docc", "docset", "download",
+    "dsym", "dtbase2", "dvdproj", "fcpbundle", "framework", "graffle", "imovielibrary", "imovieproject", "key", "kext", "logicx",
+    "lrdata", "lrlibrary", "mdimporter", "migratedphotolibrary", "mlpackage", "mpkg", "musiclibrary", "numbers", "pages",
+    "photolibrary", "photoslibrary", "pkg", "playground", "plugin", "prefpane", "pvm", "qlgenerator", "rtfd", "saver", "scptd",
+    "scriv", "sparsebundle", "systemextension", "theater", "tvlibrary", "utm", "vmwarevm", "vst", "vst3", "workflow", "xcarchive",
+    "xcodeproj", "xcworkspace", "xpc",
+]
+
+/// A folder that the search has yet to look into.
+priv struct Stop { path: str, id: Identity }
+
+/// Looks through `root` and decides what a run would do. `root` must be a whole path to a folder,
+/// not to a link. `go` hears how many files were seen so far, and ends the search by answering
+/// false. The plan then holds what was seen until then.
+pub fn plan(root: str, subfolders: bool, go: |u64| -> bool) -> Plan needs { Files } fails { Refused } {
+    let p = Plan { root: root.clone(), moves: [], groups: [], skipped: Skipped {} }
+    let start = Files.identity(root)?
+    let files: Map<str, u64> = Map.new()
+    let homes: Map<str, Option<Identity>> = Map.new()
+    let seen: u64 = 0
+    let todo: Vec<Stop> = [Stop { path: "", id: start }]
+    let going = go(0)
+    while going && (try todo.pop()).ok() is .Some(at) {
+        let listing = match (try Files.list(full(root, at.path))) {
+            .Ok(listing) => listing,
+            .Err(why) => {
+                if at.path == "" { fail why }
+                p.skipped.closed += 1
+                continue
+            },
+        }
+        if at.path != "" && holds_bundle(root, at.path, listing) { continue }
+        p.skipped.unreadable += listing.unreadable
+        for entry in listing.entries {
+            let hidden = entry.hidden || entry.name.starts_with(".")
+            let path = under(at.path, entry.name)
+            if entry.kind is .Folder {
+                if !subfolders || hidden || is_bundle(entry.name) { continue }
+                match (try Files.identity(full(root, path))) {
+                    .Ok(id) => if id.volume == start.volume { todo.push(Stop { path, id }) },
+                    .Err(_) => p.skipped.closed += 1,
+                }
+                continue
+            }
+            seen += 1
+            if hidden {
+                p.skipped.hidden += 1
+            } else if !(entry.kind is .File) {
+                p.skipped.links += 1
+            } else {
+                let folder = folder_of(entry.name)
+                if !homes.contains(folder) { homes.insert(folder.clone(), (try Files.identity(full(root, folder))).ok()) }
+                // Where the disk ignores case, `PNG` is the folder `png`.
+                if at.path != folder && homes.get_cloned(folder) != .Some(.Some(at.id)) {
+                    files.insert(folder.clone(), (files.get_cloned(folder) ?? 0) + 1)
+                    p.moves.push(Planned { from: path, folder, name: entry.name.clone() })
+                }
+            }
+            going = go(seen)
+            if !going { break }
+        }
+        going = going && go(seen)
+    }
+    files.for_each { folder, n => p.groups.push(Group { folder: folder.clone(), files: n }) }
+    p.groups.sort_by { a, b => b.files.cmp(a.files).then(a.folder.cmp(b.folder)) }
+    p
+}
+
+priv fn is_bundle(name: str) -> bool {
+    let kind = std.text.lower(extension(name) ?? "")
+    BUNDLES.any({ bundle => bundle == kind })
+}
+
+/// Whether the folder at `path` holds what makes it a bundle, whatever its name says.
+priv fn holds_bundle(root: str, path: str, listing: Listing) -> bool needs { Files } {
+    listing.entries.any({ entry => entry.name == "Contents" }) && (try Files.identity(full(root, "$path/Contents/Info.plist"))) is .Ok(_)
+}
