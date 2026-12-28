@@ -81,12 +81,14 @@ struct World {
     stop: Option<u64> = .None
     cut: Cut = .Clean
     dead: bool = false
-    /// Before the change with this number, somebody else puts a file under the name it is about.
+    /// Before the change with this number, somebody else takes the name it is about.
     thief: Option<u64> = .None
+    /// What they put where magpie is about to make a folder. Anywhere else it is a file.
+    thief_makes: Kind = .File
     flaw: Flaw = .None
     /// The line that the flaw `LateLine` holds back.
     late: Option<str> = .None
-    /// The files of somebody else, and where they are.
+    /// The things of somebody else, and where they are.
     theirs: Vec<(u64, str)> = []
 }
 
@@ -276,11 +278,11 @@ priv fn World.leave(mut w: World, at: u64) {
     w.things[at].up = .None
 }
 
-/// Somebody else puts a file under `path`, if it is their turn.
-fn World.steal(mut w: World, path: str) fails { Refused } {
+/// Somebody else puts something under `path`, if it is their turn.
+fn World.steal(mut w: World, path: str, kind: Kind) fails { Refused } {
     if w.thief != .Some(w.changes) || w.find(path) is .Some(_) { return }
     let (up, name) = w.place(path)?
-    let at = w.add(.Some(up), name, .File)
+    let at = w.add(.Some(up), name, kind)
     w.theirs.push((w.things[at].token, path.clone()))
 }
 
@@ -291,7 +293,7 @@ priv fn World.move_new(mut w: World, from: str, to: str) fails { Refused } {
         let husk = w.add(.Some(up), name, .File)
         w.things[husk].token = 0
     }
-    w.steal(to)?
+    w.steal(to, .File)?
     if !w.turns() { fail .Denied }
     let .Some(at) = w.find(from) else { fail .Gone }
     if w.find(to) is .Some(_) { fail .Taken }
@@ -310,7 +312,7 @@ priv fn World.move_new(mut w: World, from: str, to: str) fails { Refused } {
 
 priv fn World.make_folder(mut w: World, path: str) fails { Refused } {
     w.calls += 1
-    w.steal(path)?
+    w.steal(path, w.thief_makes)?
     if !w.turns() { fail .Denied }
     if w.find(path) is .Some(_) { fail .Taken }
     let (up, name) = w.place(path)?
@@ -425,7 +427,7 @@ fn World.has_all(w: World, before: Vec<Spot>) -> bool {
     before.all({ spot => tokens.contains(spot.token) })
 }
 
-/// Whether each file of somebody else is where they put it.
+/// Whether everything of somebody else is where they put it.
 fn World.is_theirs_untouched(w: World) -> bool {
     w.theirs.all({ file => w.find(file.1) is .Some(at) && w.things[at].token == file.0 })
 }

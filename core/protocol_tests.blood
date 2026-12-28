@@ -125,7 +125,7 @@ impl verify.Model<Scene, Act> for Protocol {
             },
             .Block(name) => {
                 w.thief = .Some(w.changes)
-                if w.find(full(w.root(), CORNERS[name])) is .Some(_) || (try w.steal(full(w.root(), CORNERS[name]))) is .Err(_) { return .None }
+                if w.find(full(w.root(), CORNERS[name])) is .Some(_) || (try w.steal(full(w.root(), CORNERS[name]), .File)) is .Err(_) { return .None }
                 to.strangers -= 1
                 s.last
             },

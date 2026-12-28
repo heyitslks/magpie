@@ -129,6 +129,7 @@ test "whatever others do to the names while a run or an undo goes on, no file is
         let before = w.tree()
         let .Ok(p) = (try w.plan(true)) else { return false }
         w.thief = .Some(t.pick(2 * p.moves.len() + 6))
+        w.thief_makes = [Kind.File, .Folder][t.pick(2)]
         t.show("tree", "${w.manners} ${w.thief} ${w.paths()}")
         let .Ok(run) = (try w.sort(p)) else { return false }
         t.show("after", "${w.paths()} $run")

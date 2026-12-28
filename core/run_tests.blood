@@ -100,6 +100,17 @@ test "a file that made way for a folder that cannot be made gets its name back f
     assert w.tree() == before
 }
 
+test "a folder that somebody else makes at the same moment is used, and an undo leaves it" {
+    let w = World.on(Manners {}).with(["a.png"])
+    let p = w.plan(false)?
+    // The changes of the run: start, its line, the line of the folder.
+    w.thief = .Some(3)
+    w.thief_makes = .Folder
+    assert w.sort(p)? == Report { moved: 1 }
+    assert w.undo()? == Report { moved: 1 }
+    assert w.paths() == ["a.png", "png"] && w.log is .None
+}
+
 test "a file that goes away between the plan and the run fails, and the run goes on" {
     let w = World.on(Manners {}).with(["a.png", "b.png", "c.png"])
     let p = w.plan(false)?
