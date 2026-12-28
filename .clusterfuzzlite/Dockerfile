@@ -1,7 +1,7 @@
 # Copyright the magpie contributors.
 # SPDX-License-Identifier: Apache-2.0
 
-FROM gcr.io/oss-fuzz-base/base-builder:v1@sha256:784eca21e6a1b67ef35d21986d500f29b90fc736b046df8791613da486898fdc
+FROM gcr.io/oss-fuzz-base/base-builder:v1@sha256:2f901ec4651f33b9b0675469a92722612340df5e08392b8c9dd939543e78d025
 
 # The version of Blood and its checksum are read from the files that CI uses,
 # so that an update of Blood has no other place to change.
