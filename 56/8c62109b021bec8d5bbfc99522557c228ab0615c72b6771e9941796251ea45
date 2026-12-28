@@ -1,0 +1,43 @@
+.github/workflows/binaries.yml
+  s_e3f46b175a1b11::t_83e2fd2d76a925 194
+.github/workflows/ci.yml
+  s_e3f46b175a1b11::t_161e4d10d787a1 86
+.github/workflows/probe.yml
+  s_e3f46b175a1b11::t_1c0fe2bd6fbade 6
+README.md
+  s_e3f46b175a1b11::t_0c5ad30d22a00e 13-16
+app/disk.blood
+  s_e3f46b175a1b11::t_3d6ca4457e527b 20,31-38
+app/disk_tests.blood
+  s_e3f46b175a1b11::t_061529963c723e 240-252
+app/disk_windows.blood
+  s_e3f46b175a1b11::t_25a1adb9b5c672 18-30,43-48,56,112,145-162
+app/package.blood
+  s_e3f46b175a1b11::t_9344e91f6bea9b 19
+app/view_tests.blood
+  s_e3f46b175a1b11::t_a805ba9cd463f6 113,118-122,128-130,133-137
+core/log_tests.blood
+  s_e3f46b175a1b11::t_1ad7e1bfe5f08a 13-17,23,63,66-80,97-98,100
+core/run_tests.blood
+  s_e3f46b175a1b11::t_4097b81bcd2b7e 16,267-268,272,274
+core/world_tests.blood
+  s_e3f46b175a1b11::t_8c8a2c2ff1ca88 81-82
+probe/mac.sh
+  s_e3f46b175a1b11::t_2a2a9dae37c050 14-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "568c62109b021bec8d5bbfc99522557c228ab0615c72b6771e9941796251ea45",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
