@@ -30,6 +30,12 @@ priv shareable extern service MacDesktop {
     @target(os: "macos")
     @objc("sharedApplication")
     fn application(class: ObjcClass) -> ObjcObject
+    @target(os: "macos")
+    @objc("keyWindow")
+    fn key_window(application: ObjcObject) -> Option<ObjcObject>
+    @target(os: "macos")
+    @objc("makeKeyWindow")
+    fn make_key(window: ObjcObject)
 
     @target(os: "macos")
     @objc_class("NSOpenPanel")
@@ -82,13 +88,16 @@ priv fn mac_pick_folder() -> Option<str> needs { MacDesktop } fails { NoDialog }
     if MacDesktop.is_main_thread() == 0 { fail NoDialog { why: "the dialog must open on the main thread" } }
     let pool = MacDesktop.open_pool()
     defer MacDesktop.close_pool(pool)
-    let _ = MacDesktop.application(MacDesktop.application_class())
+    let before = MacDesktop.key_window(MacDesktop.application(MacDesktop.application_class()))
     let .Some(panel) = MacDesktop.panel(MacDesktop.panel_class()) else { fail NoDialog { why: "macOS gave no dialog" } }
     MacDesktop.choose_files(panel, false)
     MacDesktop.choose_folders(panel, true)
     MacDesktop.create_folders(panel, true)
     let ok: i64 = 1
-    if MacDesktop.run(panel) != ok { return .None }
+    let answer = MacDesktop.run(panel)
+    // Otherwise no window gets the keys until the user clicks one.
+    if before is .Some(window) { MacDesktop.make_key(window) }
+    if answer != ok { return .None }
     let .Some(url) = MacDesktop.url(panel) else { return .None }
     let .Some(path) = MacDesktop.path(url) else { fail NoDialog { why: "the picked folder has no path" } }
     .Some(path.to_str() catch { std.Malformed { .. } => fail NoDialog { why: "the name of the picked folder is not Unicode" } })
