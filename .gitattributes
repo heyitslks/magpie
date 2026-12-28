@@ -1,0 +1,3 @@
+# Git changes no line endings, so a checkout has the same bytes on every
+# platform, and the archives of a release do too.
+* -text

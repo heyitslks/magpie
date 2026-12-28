@@ -1,0 +1,11 @@
+# Builds
+/dist/
+/binaries/
+*.dSYM/
+
+# Blood's local store
+.blood/
+
+# Settings of one person's tools
+.claude/settings.local.json
+.DS_Store
