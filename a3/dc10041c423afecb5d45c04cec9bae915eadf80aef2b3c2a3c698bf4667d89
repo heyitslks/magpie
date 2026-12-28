@@ -1,0 +1,25 @@
+app/gallery.blood
+  s_e3f46b175a1b11::t_075033f939d698 54-55,74
+app/view_tests.blood
+  s_e3f46b175a1b11::t_29402f9026e846 120-121,137
+app/words.blood
+  s_e3f46b175a1b11::t_4cb60307a15375 45-48,104,125,127-128,165-166,168-173,179-181,184
+app/words_tests.blood
+  s_e3f46b175a1b11::t_227730e761e76e 63-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a3dc10041c423afecb5d45c04cec9bae915eadf80aef2b3c2a3c698bf4667d89",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
