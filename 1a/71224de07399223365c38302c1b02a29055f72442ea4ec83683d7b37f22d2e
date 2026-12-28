@@ -1,0 +1,21 @@
+app/gallery.blood
+  s_e3f46b175a1b11::t_98d5f773745b67 1-105
+app/view_tests.blood
+  s_e3f46b175a1b11::t_0cc7950d59a3bb 1-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1a71224de07399223365c38302c1b02a29055f72442ea4ec83683d7b37f22d2e",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}

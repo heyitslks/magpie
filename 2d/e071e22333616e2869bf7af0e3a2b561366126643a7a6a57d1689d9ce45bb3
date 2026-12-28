@@ -1,0 +1,23 @@
+app/footer.blood
+  s_e3f46b175a1b11::t_f7ce59d4059691 1-87
+app/text.blood
+  s_e3f46b175a1b11::t_06e572c765fe70 1-89
+app/view.blood
+  s_e3f46b175a1b11::t_ec08a2e2b0282f 1-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2de071e22333616e2869bf7af0e3a2b561366126643a7a6a57d1689d9ce45bb3",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
