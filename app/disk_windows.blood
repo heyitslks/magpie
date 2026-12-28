@@ -16,6 +16,7 @@ priv struct FindData {
 }
 
 /// `BY_HANDLE_FILE_INFORMATION`.
+@derive(Copy)
 @repr(C)
 priv struct HandleInfo {
     attributes: u32 = 0
