@@ -1,0 +1,28 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+@derive(Copy, Eq, Show)
+pub enum Look { Light, Dark }
+
+/// The system's folder dialog did not open.
+@derive(Eq, Show)
+pub struct NoDialog { pub why: str }
+
+/// What magpie asks of the desktop that it runs on.
+pub service Desktop {
+    /// Shows the system's folder dialog and waits until the user is done. `.None` means that the
+    /// user picked nothing. On the Mac and on Windows this must run on the main thread. On Linux
+    /// the dialog belongs to another program, so it must run on another thread, or the window
+    /// freezes.
+    fn pick_folder() -> Option<str> fails { NoDialog }
+    /// Whether the system shows its windows light or dark right now.
+    fn look() -> Look
+}
+
+/// A desktop without a dialog, for tests and headless pictures.
+pub layer Desktop.Fixed(folder: Option<str>, look: Look): Desktop {
+    fn pick_folder() -> Option<str> fails { NoDialog } { folder.clone() }
+    fn look() -> Look { look }
+}
