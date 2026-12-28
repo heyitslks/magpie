@@ -14,6 +14,10 @@ priv shareable extern service UnixDisk {
 /// The disk of this machine. The code of `core.Refused.Other` is one of `std.os`, on Windows too,
 /// so `std.os.Errno.message` explains it. `EBUSY` on Windows means that another program uses the
 /// file.
+///
+/// An identity stays the same for as long as the drive is connected and the file is not moved.
+/// Most file systems keep it for good, but on FAT and exFAT it can change with a move or with a new
+/// connection, on the Mac for example for every empty file.
 pub layer Files.Live: core.Files needs { std.os.Libc, std.sys.Fs, UnixDisk, WindowsDisk } {
     fn list(folder: str) -> core.Listing fails { core.Refused } {
         if std.os.target() is .Windows {
