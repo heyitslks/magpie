@@ -3,4 +3,4 @@
 
 namespace magpie
 
-pub const VERSION: str = "0.0.0" // x-release-please-version
+pub const VERSION: str = "0.1.0" // x-release-please-version
