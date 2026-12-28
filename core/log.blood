@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// The log of a run. Each line is one `Line` as JSON, and is written before the operation that it
-/// is about, so a line without a `Failed` after it says that its operation took place. Only the
-/// last one is uncertain, because the program may have died between the line and the operation. The
-/// disk settles that one, and the next `Undo` line writes down how.
+/// is about, so a line without a `Failed` after it says that its operation took place. Only a last
+/// line without a `Done` is uncertain, because the program died, maybe between the line and the
+/// operation. The disk settles that one, and the next `Undo` line writes down how.
 namespace core
 
 /// The log holds something that magpie did not write, or that a newer version did. Nothing in it
@@ -25,7 +25,9 @@ priv enum Line {
     Move { from: Below, to: Below, low: u64, high: u64 },
     /// The operation of the line before did not take place.
     Failed,
-    /// An undo starts here. `happened` says whether the last operation above took place.
+    /// The run or the undo ended here, and the operation of the line before took place.
+    Done,
+    /// An undo starts here. `happened` says whether the last operation before it took place.
     Undo { happened: bool },
     /// The file of the `step`th operation that took place, counted from 0, goes back to `to`.
     Back { step: u64, to: Below, low: u64, high: u64 },
@@ -55,6 +57,10 @@ priv struct Step {
     left: bool = true
 }
 
+/// Which lines can follow in a log.
+@derive(Copy, Eq)
+priv enum Part { Run, Undo, Ended }
+
 /// What a log says.
 priv struct Past {
     root: str
@@ -64,8 +70,7 @@ priv struct Past {
     open: Option<Line> = .None
     /// Which step moved a file to a path.
     arrivals: Map<str, u64> = Map.new()
-    /// An undo started, so only files that go back can follow.
-    undoing: bool = false
+    part: Part = .Run
 }
 
 /// What `text` says, or `None` if it does not hold a whole line.
@@ -109,7 +114,12 @@ priv fn hear(mut past: Past, line: Line) fails { LogFailed } {
         .Failed => if open is .None { fail DAMAGED },
         .Undo(happened) => {
             if happened && open is .Some(last) { settle(mut past, last) }
-            past.undoing = true
+            past.part = .Undo
+        },
+        .Done => {
+            if open is .Some(last) { settle(mut past, last) }
+            if past.part is .Ended { fail DAMAGED }
+            past.part = .Ended
         },
         .Make { .. } | .Move { .. } | .Back { .. } => {
             if open is .Some(last) { settle(mut past, last) }
@@ -122,10 +132,10 @@ priv fn hear(mut past: Past, line: Line) fails { LogFailed } {
 /// Whether magpie can have logged `line` at this point.
 priv fn is_possible(past: Past, line: Line) -> bool {
     match line {
-        .Make(folder) => !past.undoing && is_inside(past.root, folder),
-        .Move { from, to, .. } => !past.undoing && is_inside(past.root, from) && is_inside(past.root, to),
+        .Make(folder) => past.part is .Run && is_inside(past.root, folder),
+        .Move { from, to, .. } => past.part is .Run && is_inside(past.root, from) && is_inside(past.root, to),
         .Back { step, to, .. } =>
-            past.undoing && step < past.steps.len() && past.steps[step].left && past.steps[step].from is .Some(_) && is_inside(past.root, to),
+            past.part is .Undo && step < past.steps.len() && past.steps[step].left && past.steps[step].from is .Some(_) && is_inside(past.root, to),
         _ => false,
     }
 }
@@ -145,7 +155,7 @@ priv fn settle(mut past: Past, line: Line) {
             past.steps[step].left = false
             if past.steps[step].before is .Some(before) { past.steps[before].to = now }
         },
-        .Run { .. } | .Failed | .Undo(_) => (),
+        .Run { .. } | .Failed | .Done | .Undo(_) => (),
     }
 }
 

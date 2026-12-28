@@ -412,6 +412,12 @@ fn World.plan_until(mut w: World, subfolders: bool, go: |u64| -> bool) -> Plan f
     result?
 }
 
+/// Where the thing `token` is now, or an empty path if it is gone.
+fn World.path(w: World, token: u64) -> str {
+    for spot in w.tree() { if spot.token == token { return spot.path.clone() } }
+    ""
+}
+
 /// Whether everything of `before` still exists, wherever it is now.
 fn World.has_all(w: World, before: Vec<Spot>) -> bool {
     let tokens: Set<u64> = Set.new()

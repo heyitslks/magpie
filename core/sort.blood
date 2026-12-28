@@ -23,6 +23,7 @@ pub fn sort(p: Plan, at: i64, go: |u64| -> bool) -> Report needs { Files, Log } 
             break
         }
     }
+    end(w)
     report
 }
 

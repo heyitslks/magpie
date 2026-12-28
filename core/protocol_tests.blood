@@ -146,7 +146,8 @@ impl verify.Model<Scene, Act> for Protocol {
             .Unreadable => broke(mut bad, "magpie can read its own log"),
             .Undone(failed) => {
                 if failed > 0 || !((try w.last_run()) is .Ok(.None)) { broke(mut bad, "an undo leaves nothing undone") }
-                if s.theirs.len() == 0 && !w.is_back(before) { broke(mut bad, "an undo puts everything back") }
+                let home = before.all({ spot => parted(w.path(spot.token)).0 == parted(spot.path).0 })
+                if (m.steady && !home) || (s.theirs.len() == 0 && !w.is_back(before)) { broke(mut bad, "an undo puts everything back") }
             },
             _ => (),
         }

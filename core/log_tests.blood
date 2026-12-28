@@ -22,11 +22,11 @@ test "the lines of a run and of an undo" {
     assert lines[1] == "{\"make\":{\"folder\":\"png\"}}"
     assert lines[2] == "{\"move\":{\"from\":\"\\u00e4.png\",\"to\":\"png/\\u00e4.png\",\"low\":2,\"high\":0}}"
     assert lines[3] == "{\"move\":{\"from\":\"in/b.png\",\"to\":\"png/b.png\",\"low\":4,\"high\":0}}"
-    assert lines[4] == "" && lines.len() == 5
+    assert lines[4] == "\"done\"" && lines[5] == "" && lines.len() == 6
     let _ = w.undo_until({ _, _ => false })?
     let lines = std.text.split(w.log ?? "", "\n")
-    assert lines[4] == "{\"undo\":{\"happened\":true}}"
-    assert lines[5] == "{\"back\":{\"step\":2,\"to\":\"in/b.png\",\"low\":4,\"high\":0}}"
+    assert lines[5] == "{\"undo\":{\"happened\":true}}"
+    assert lines[6] == "{\"back\":{\"step\":2,\"to\":\"in/b.png\",\"low\":4,\"high\":0}}" && lines[7] == "\"done\""
     // Somebody takes the name between the look and the move.
     let w = World.on(Manners {}).with(["a.png"])
     let p = w.plan(false)?
@@ -44,15 +44,17 @@ test "a log that is cut off anywhere still undoes the operations that it holds" 
     let whole = after_a_run()?
     let log = whole.log ?? ""
     let before = World.on(Manners {}).with(["ä.png", "in/b.png"]).tree()
-    let last = std.text.rfind(log[..log.len() - 1], "\n") ?? 0
-    for n in last + 1..log.len() + 1 {
+    let last = std.text.rfind(log, "{\"move\"") ?? 0
+    let whole_line = last + (std.text.find(log[last..], "\n") ?? 0)
+    for n in last..log.len() + 1 {
         let w = whole.clone()
         w.log = .Some(log[..n].clone())
-        // Nothing cuts off a line that an operation already followed, so only the last file may stay.
+        // A crash cuts off a line only before its operation, so the last file stays where its line
+        // is cut, and is not lost.
         let report = w.undo()?
-        std.test.assert_eq("${log[last..n]}", report.failed, 0)
-        std.test.assert_eq("${log[last..n]}", w.tree() == before, n + 1 >= log.len())
-        assert w.find("/home/ada/in/ä.png") is .Some(_)
+        std.test.assert_eq(log[last..n], report.failed, 0)
+        std.test.assert_eq(log[last..n], w.tree() == before, n >= whole_line)
+        assert w.has_all(before)
     }
 }
 
@@ -76,6 +78,7 @@ test "a log that magpie did not write moves nothing" {
         "$RUN$MOVE{\"undo\":{\"happened\":false}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
         "$RUN{\"make\":{\"folder\":\"png\"}}\n{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
         "$RUN$MOVE{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n", "$RUN$MOVE{\"undo\":{\"happened\":true}}\n$MOVE",
+        "$RUN\"done\"\n$MOVE", "$RUN$MOVE\"done\"\n\"done\"\n",
         "$RUN$MOVE{\"undo\":{\"happened\":true}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n{\"back\":{\"step\":0,\"to\":\"a.png\",\"low\":2,\"high\":0}}\n",
     ] {
         let w = World.on(Manners {}).with(["png/a.png", "a", "in/b.png"])

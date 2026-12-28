@@ -195,6 +195,34 @@ test "an undo goes on past what the user changed, and keeps what could not go ba
     assert w.log is .None
 }
 
+test "a file that arrives under an old name after the run changes nothing for the undo" {
+    for steady in [true, false] {
+        let w = World.on(Manners { steady }).with(["a.png"])
+        let _ = sorted(mut w)?
+        w.restart()
+        let _ = w.add(.Some(0), "a.png", .File)
+        assert w.undo()? == Report { moved: 1, numbered: 1 }
+        assert w.paths() == ["a (1).png", "a.png"]
+    }
+}
+
+test "a file whose name went to a folder that has to stay keeps its number" {
+    let w = World.on(Manners {}).with(["other"])
+    let _ = sorted(mut w)?
+    let _ = w.add(.Some(w.at("other")), "new", .File)
+    assert w.undo()? == Report { moved: 1, numbered: 1 }
+    assert w.paths() == ["other", "other (1)", "other/new"] && w.log is .None
+}
+
+test "an undo does not take a new file for one that was there on the way" {
+    let w = World.on(Manners {}).with(["other"])
+    let _ = sorted(mut w)?
+    w.delete("other/other")
+    let _ = w.add(.Some(0), "other (1)", .File)
+    assert w.undo()? == Report { failed: 1, why: .Some(.Gone) }
+    assert w.paths() == ["other (1)"]
+}
+
 test "an undo moves nothing out of a folder that is a link now" {
     let w = World.on(Manners {}).with(["a.png", "elsewhere/a.png"])
     let p = w.plan(false)?
@@ -214,6 +242,8 @@ test "an undo without its drive changes nothing and says why" {
         w.stop = .Some(w.changes + stop)
         let _ = try w.sort(p)
         w.restart()
+        // It cannot know which of the two it was, and counts the file as moved.
+        assert w.last_run()?.get()?.files == 2
         let log = w.log.clone()
         w.away = true
         assert w.undo()? == Report { failed: 2, why: .Some(.Gone) } && w.log == log

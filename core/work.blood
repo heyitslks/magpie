@@ -28,6 +28,13 @@ priv fn note(mut w: Work, line: Line) needs { Log } fails { LogFailed } {
     Log.add(text_of(line))?
 }
 
+/// Writes down that the last operation took place. Where that fails, the disk has to say it later,
+/// as after a crash, so the failure does no harm.
+priv fn end(w: Work) needs { Log } {
+    if w.start is .Some(_) { return }
+    match (try Log.add(text_of(.Done))) { .Ok(_) | .Err(_) => () }
+}
+
 /// Moves the file `from` into the folder `dir` as `name`, or as the first numbered name from
 /// `first` on that is free. `line` says what to log for a move to a path.
 priv fn place(mut w: Work, from: str, dir: str, name: str, first: u64, line: str -> Line) -> Result<Landing, Refused> needs { Files, Log } fails { LogFailed } {

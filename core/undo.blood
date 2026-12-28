@@ -26,7 +26,7 @@ pub fn undo(go: |u64, u64| -> bool) -> Report needs { Files, Log } fails { LogFa
     let report = Report {}
     let text = Log.read()? ?? ""
     let .Some(past) = read_log(text)? else { return report }
-    let happened = false
+    let happened = true
     if past.open.take() is .Some(last) {
         match (try took_place(past, last)) {
             .Ok(did) => happened = did,
@@ -71,10 +71,10 @@ pub fn undo(go: |u64, u64| -> bool) -> Report needs { Files, Log } fails { LogFa
         if !go(done, total) {
             report.stopped = true
             // After the last file, only folders are left.
-            if done < total { return report }
+            if done < total { break }
         }
     }
-    if files_left(past) == 0 { Log.clear()? }
+    if files_left(past) == 0 { Log.clear()? } else { end(w) }
     report
 }
 

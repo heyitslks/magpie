@@ -46,11 +46,6 @@ priv fn World.has_to_move(w: World, i: u64) -> bool {
     true
 }
 
-priv fn World.path(w: World, token: u64) -> str {
-    for spot in w.tree() { if spot.token == token { return spot.path.clone() } }
-    ""
-}
-
 /// Whether a run did what its plan says, and nothing else.
 priv fn is_done(before: World, after: World, p: Plan, report: Report) -> bool {
     let failed: u64 = 0
