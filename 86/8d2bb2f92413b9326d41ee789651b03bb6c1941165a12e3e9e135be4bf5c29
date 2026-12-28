@@ -1,0 +1,21 @@
+app/disk.blood
+  s_b67c6b5320ff80::t_50151c26e437d7 9,11,141-150,152-155,157
+app/disk_tests.blood
+  s_b67c6b5320ff80::t_d0043b9566f848 57-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "868d2bb2f92413b9326d41ee789651b03bb6c1941165a12e3e9e135be4bf5c29",
+  "prompts": {},
+  "sessions": {
+    "s_b67c6b5320ff80": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa8feeca-1b81-474b-a021-3c63c3604e2d",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
