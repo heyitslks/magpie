@@ -3,12 +3,15 @@
 
 namespace magpie
 
-/// The renames that cannot replace anything, which `std` keeps to itself.
+/// The renames that cannot replace anything, and the listing that tells which files are hidden.
+/// `std` has neither.
 priv shareable extern service UnixDisk {
     @target(os: "macos")
-    fn renamex_np(from: std.ffi.CStr, to: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "renamex_np"
+    fn renamex_np(@ptr from: [u8], @ptr to: [u8], flags: u32) -> i32 fails { std.os.Errno } = "renamex_np"
     @target(os: "linux")
-    fn renameat2(from_dir: i32, from: std.ffi.CStr, to_dir: i32, to: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "renameat2"
+    fn renameat2(from_dir: i32, @ptr from: [u8], to_dir: i32, @ptr to: [u8], flags: u32) -> i32 fails { std.os.Errno } = "renameat2"
+    @target(os: "macos")
+    fn getattrlistbulk(folder: i32, wanted: AttrList, mut records: [u8], options: u64) -> i32 fails { std.os.Errno } = "getattrlistbulk"
 }
 
 /// The disk of this machine. The code of `core.Refused.Other` is one of `std.os`, on Windows too,
@@ -23,6 +26,7 @@ pub layer Files.Live: core.Files needs { std.os.Libc, std.sys.Fs, UnixDisk, Wind
         if std.os.target() is .Windows {
             try { windows_list(folder)? } catch { std.os.Errno { code } => fail refused(code) }
         } else {
+            if std.os.target() is .MacOs && (try bulk_list(folder)) is .Ok(found) { return found }
             try { unix_list(folder)? } catch { std.sys.IoError { kind, .. } => fail refused(code_of(kind)) }
         }
     }
@@ -138,22 +142,22 @@ priv fn knows_no_flag(code: i32) -> bool {
 }
 
 priv fn rename_new(from: str, to: str) needs { UnixDisk } fails { std.os.Errno } {
-    provide { std.mem.Arena } {
-        let a = std.ffi.CStr.from_str(from) catch { std.Malformed { .. } => fail std.os.Errno { code: std.os.ENOENT } }
-        let b = std.ffi.CStr.from_str(to) catch { std.Malformed { .. } => fail std.os.Errno { code: std.os.ENOENT } }
-        loop {
-            let done = try {
-                if std.os.target() is .MacOs {
-                    let _ = UnixDisk.renamex_np(a, b, std.os.RENAME_EXCL)?
-                } else if std.os.target() is .Linux {
-                    let _ = UnixDisk.renameat2(std.os.AT_FDCWD, a, std.os.AT_FDCWD, b, std.os.RENAME_NOREPLACE)?
-                }
-                true
-            } catch {
-                std.os.Errno { code } if code == std.os.EINTR => false
-                _ => ?
+    // C reads up to the first NUL byte, so a path with one inside would name another file.
+    if from.contains("\0") || to.contains("\0") { fail std.os.Errno { code: std.os.ENOENT } }
+    let a = "$from\0"
+    let b = "$to\0"
+    loop {
+        let done = try {
+            if std.os.target() is .MacOs {
+                let _ = UnixDisk.renamex_np(a, b, std.os.RENAME_EXCL)?
+            } else if std.os.target() is .Linux {
+                let _ = UnixDisk.renameat2(std.os.AT_FDCWD, a, std.os.AT_FDCWD, b, std.os.RENAME_NOREPLACE)?
             }
-            if done { break }
+            true
+        } catch {
+            std.os.Errno { code } if code == std.os.EINTR => false
+            _ => ?
         }
+        if done { break }
     }
 }

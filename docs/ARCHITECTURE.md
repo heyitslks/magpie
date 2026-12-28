@@ -21,7 +21,7 @@ The compiler refuses a package that reaches for a part of the machine that its `
 
 | Service | Operations | Who provides it |
 | --- | --- | --- |
-| `core.Files` | List a folder, get the identity of a file, move a file to a name that is free, make a folder, remove an empty folder. | `app/disk.blood` and `app/disk_windows.blood` from the system calls. The tests from memory. |
+| `core.Files` | List a folder, get the identity of a file, move a file to a name that is free, make a folder, remove an empty folder. | `app/disk.blood`, `app/disk_mac.blood` and `app/disk_windows.blood` from the system calls. The tests from memory. |
 | `core.Log` | Read the log, start an empty one, add a line, delete it. | `app/log_file.blood` from a file. The tests from memory. |
 
 `core.Files` has no operation that overwrites a file, deletes a file, or reads what is in it. So whatever mistake `core` has, it cannot ask for that.

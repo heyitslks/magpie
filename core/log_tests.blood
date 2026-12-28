@@ -109,3 +109,60 @@ test "an empty log and a torn first line are no run" {
         assert w.last_run()? is .None && w.undo()? == Report {}
     }
 }
+
+/// `read_log` in its plainest form, which first makes a list of all lines.
+priv fn read_at_once(text: str) -> Option<Past> fails { LogFailed } {
+    let lines = [read_line(piece)? for piece in std.text.split(text, "\n") if piece != ""]
+    if lines.len() == 0 || (lines.len() == 1 && lines[0] is .None) { return .None }
+    let .Some(.Run { root, at, .. }) = lines[0] else { fail DAMAGED }
+    if !is_whole(root) { fail DAMAGED }
+    let past = Past { root: root.clone(), at }
+    let cut = false
+    for i in 1..lines.len() {
+        let .Some(line) = lines[i] else {
+            cut = true
+            continue
+        }
+        if cut && !(line is .Undo(_)) { fail DAMAGED }
+        cut = false
+        hear(mut past, line)?
+    }
+    .Some(past)
+}
+
+/// What follows the first line in the log of a run and of an undo that was stopped and run again.
+priv const LINES: [str; 13] = [
+    "{\"make\":{\"folder\":\"png\"}}", "{\"move\":{\"from\":\"a.png\",\"to\":\"png/a.png\",\"low\":2,\"high\":0}}",
+    "{\"move\":{\"from\":\"other\",\"to\":\"other (1)\",\"low\":3,\"high\":0}}", "{\"make\":{\"folder\":\"other\"}}",
+    "{\"move\":{\"from\":\"other (1)\",\"to\":\"other/other\",\"low\":3,\"high\":0}}", "\"done\"", "{\"undo\":{\"happened\":true}}",
+    "{\"back\":{\"step\":4,\"to\":\"other (1)\",\"low\":3,\"high\":0}}", "\"done\"", "{\"undo\":{\"happened\":true}}",
+    "{\"back\":{\"step\":2,\"to\":\"other\",\"low\":3,\"high\":0}}", "{\"back\":{\"step\":1,\"to\":\"a.png\",\"low\":2,\"high\":0}}", "\"failed\"",
+]
+
+priv const ODD: [str; 6] = [
+    "\"failed\"", "\"done\"", "{\"undo\":{\"happened\":false}}", "{\"run\":{\"version\":1,\"root\":\"in\",\"at\":0}}", "{\"what\":1}", " ",
+]
+
+/// The start of a log in which lines can be missing, cut off, empty or wrong.
+priv fn draw_log(mut t: std.Tape) -> str {
+    let lines: Vec<str> = []
+    for i in 0..t.pick(LINES.len() + 2) {
+        let line = if i == 0 { run_line().replace("\n", "") } else { LINES[i - 1].clone() }
+        match t.pick(24) {
+            0 => (),
+            1 => lines.push(line[..t.pick(line.len() + 1)].clone()),
+            2 => lines.push(ODD[t.pick(ODD.len())].clone()),
+            3 => lines.push("\n$line"),
+            _ => lines.push(line),
+        }
+    }
+    "${std.text.join(lines, "\n")}${if t.bool() { "\n" } else { "" }}"
+}
+
+test "a log says the same line by line as all at once" {
+    verify.property(name: "lines", seed: 6, trials: 20000) { mut t =>
+        let text = draw_log(mut t)
+        t.show("log", text)
+        (try read_log(text)) == (try read_at_once(text))
+    }
+}

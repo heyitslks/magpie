@@ -57,7 +57,6 @@ pub struct State {
     pub system: core.System
     pub look: Look
     pub now: Option<std.time.DateTime> = .None
-    pub glancing: bool = false
     pub subfolders: bool = false
     pub last: Last = .Unknown
     pub dialog: Dialog = .Shut
@@ -73,7 +72,6 @@ pub enum Msg {
     Picked { folder: Option<str> }
     NoDialog { why: str }
     Poll
-    Glance
     Seen { look: Look, now: Option<std.time.DateTime> }
     Resized
     Scroll { step: Step }
@@ -95,7 +93,6 @@ pub enum Job {
 
 pub enum Order {
     Pick
-    Glance
     Scroll { step: Step }
     Collect
     Stop
@@ -129,7 +126,13 @@ pub fn State.news(s: State) -> Option<News> {
 pub fn State.running(s: State) -> bool { s.phase is .Sorting { .. } | .Undoing { .. } }
 
 pub fn State.waiting(s: State) -> bool {
-    s.running() || s.phase is .Looking { .. } || s.last is .Unknown || s.dialog is .Open || s.glancing
+    s.running() || s.phase is .Looking { .. } || s.last is .Unknown || s.dialog is .Open
+}
+
+/// Whether the window shows `look` and `now` already. Of `now` it shows only what follows from the
+/// day, see `words.when`.
+pub fn State.shows(s: State, look: Look, now: Option<std.time.DateTime>) -> bool {
+    s.look == look && s.now.map { move t => t.date } == now.map { move t => t.date }
 }
 
 /// Whether the user can do `what` now, apart from the moment in which `update` ignores the buttons
@@ -189,13 +192,7 @@ priv fn State.take(mut s: State, move m: Msg, at: u64) -> Option<Order> {
             .None
         }
         .Poll => .Some(.Collect)
-        .Glance => {
-            if s.glancing { return .None }
-            s.glancing = true
-            .Some(.Glance)
-        }
         .Seen { look, now } => {
-            s.glancing = false
             s.look = look
             s.now = now
             .None
