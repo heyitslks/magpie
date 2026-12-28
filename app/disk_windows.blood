@@ -1,0 +1,125 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace magpie
+
+/// `WIN32_FIND_DATAW`. Its times are pairs of `u32`, so that `tag` lies where Windows has it.
+@repr(C)
+priv struct FindData {
+    attributes: u32
+    times: [u32; 6]
+    size: [u32; 2]
+    tag: u32
+    reserved: u32
+    name: [u16; 260]
+    short_name: [u16; 14]
+}
+
+priv shareable extern service WindowsDisk {
+    @target(os: "windows")
+    fn find_first(@ptr pattern: [u16], level: u32, mut data: FindData, search: u32, filter: u64, flags: u32) -> u64 = "FindFirstFileExW"
+    @target(os: "windows")
+    fn find_next(search: u64, mut data: FindData) -> i32 = "FindNextFileW"
+    @target(os: "windows")
+    fn find_close(search: u64) -> i32 = "FindClose"
+    @target(os: "windows")
+    fn attributes(@ptr path: [u16]) -> u32 = "GetFileAttributesW"
+    @target(os: "windows")
+    fn move_file(@ptr from: [u16], @ptr to: [u16], flags: u32) -> i32 = "MoveFileExW"
+    @target(os: "windows")
+    fn last_error() -> u32 = "GetLastError"
+}
+
+priv const HIDDEN_OR_SYSTEM: u32 = 0x6
+priv const FOLDER: u32 = 0x10
+priv const REPARSE_POINT: u32 = 0x400
+priv const NO_ATTRIBUTES: u32 = 0xFFFF_FFFF
+priv const NO_SEARCH: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+/// `path` with the prefix that makes Windows take it as it stands. Without it, Windows drops a dot
+/// or a space from the end of a name and so reaches another file, takes `con` or `aux` for a
+/// device, and refuses more than 260 characters.
+priv fn exact(path: str) -> str {
+    if !(std.os.target() is .Windows) { return path.clone() }
+    let whole = std.path.normalize_in(.Windows, path)
+    match std.path.parse_win_prefix(whole).kind {
+        .DriveAbs => "\\\\?\\$whole"
+        .Unc => "\\\\?\\UNC\\${whole[2..]}"
+        _ => whole
+    }
+}
+
+priv fn wide(path: str) -> Vec<u16> fails { std.os.Errno } {
+    if path.contains("\0") { fail std.os.Errno { code: std.os.ENOENT } }
+    std.sys.utf8_to_utf16_nul(exact(path))
+}
+
+/// The error of the last call. A file that another program uses is `EACCES` to `std`, but the user
+/// can do something about it, so it gets a code of its own here.
+priv fn windows_errno() -> std.os.Errno needs { WindowsDisk } {
+    let sharing_violation: u32 = 32
+    let lock_violation: u32 = 33
+    let code = WindowsDisk.last_error()
+    if code == sharing_violation || code == lock_violation { return std.os.Errno { code: std.os.EBUSY } }
+    std.os.Errno { code: std.sys.win32_error_to_errno(code) }
+}
+
+/// Holds `v` until here. C has its address, and Blood would free it after its last use.
+priv fn keep(_v: Vec<u16>) {}
+
+priv fn windows_move_new(from: str, to: str) needs { WindowsDisk } fails { std.os.Errno } {
+    let a = wide(from)?
+    let b = wide(to)?
+    // Windows does not refuse a name that is a second link to the same file. It drops the first.
+    if WindowsDisk.attributes(b) != NO_ATTRIBUTES { fail std.os.Errno { code: std.os.EEXIST } }
+    let moved = WindowsDisk.move_file(a, b, 0) != 0
+    let why = windows_errno()
+    keep(a)
+    keep(b)
+    if !moved { fail why }
+}
+
+priv fn windows_list(folder: str) -> core.Listing needs { WindowsDisk } fails { std.os.Errno } {
+    let basic: u32 = 1
+    let large_fetch: u32 = 2
+    let pattern = wide(std.path.join_in(.Windows, folder, "*"))?
+    let data = FindData {
+        attributes: 0, times: [0; 6], size: [0; 2], tag: 0, reserved: 0, name: [0; 260], short_name: [0; 14]
+    }
+    let found = core.Listing { entries: [] }
+    let search = WindowsDisk.find_first(pattern, basic, mut data, 0, 0, large_fetch)
+    let why = windows_errno()
+    keep(pattern)
+    if search == NO_SEARCH {
+        // The root of an empty drive has not even the entries `.` and `..`.
+        if why.code == std.os.ENOENT && WindowsDisk.attributes(wide(folder)?) != NO_ATTRIBUTES { return found }
+        fail why
+    }
+    defer { let _ = WindowsDisk.find_close(search) }
+    loop {
+        match try std.sys.utf16_slice_to_utf8(data.name) {
+            .Ok(name) => if name != "." && name != ".." {
+                let hidden = data.attributes & HIDDEN_OR_SYSTEM != 0
+                found.entries.push(core.Entry { name, kind: windows_kind(data.attributes, data.tag), hidden })
+            }
+            .Err(_) => found.unreadable += 1
+        }
+        if WindowsDisk.find_next(search, mut data) == 0 { break }
+    }
+    let end = WindowsDisk.last_error()
+    let no_more_files: u32 = 18
+    if end != no_more_files { fail std.os.Errno { code: std.sys.win32_error_to_errno(end) } }
+    found
+}
+
+/// Many reparse points are files like any other, for example those that OneDrive keeps online.
+priv fn windows_kind(attributes: u32, tag: u32) -> core.Kind {
+    let app_alias: u32 = 0x8000_001B
+    let first_special: u32 = 0x8000_0023
+    let last_special: u32 = 0x8000_0026
+    if attributes & REPARSE_POINT != 0 {
+        if std.sys.win_is_symlink_or_junction(attributes, tag) || tag == app_alias { return .Link }
+        if tag >= first_special && tag <= last_special { return .Special }
+    }
+    if attributes & FOLDER != 0 { .Folder } else { .File }
+}

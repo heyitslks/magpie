@@ -3,10 +3,18 @@ Package {
     name: "magpie"
     entry: "magpie.main"
     caps: [.Env, .Fs, .Scheduler, .Stdio, .Clock]
+    test_caps: [.Process]
     deps: [
         Dep { name: "core", source: .Workspace }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
         Dep { name: "ui.tokens", source: .Blood }
     ]
+    ffi: Ffi {
+        symbols: [
+            "renamex_np"
+            "renameat2"
+            "FindFirstFileExW", "FindNextFileW", "FindClose", "GetFileAttributesW", "MoveFileExW", "GetLastError"
+        ]
+    }
 }
