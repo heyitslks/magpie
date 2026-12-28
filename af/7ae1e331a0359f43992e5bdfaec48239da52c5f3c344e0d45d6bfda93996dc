@@ -1,0 +1,27 @@
+app/main.blood
+  s_b67c6b5320ff80::t_e4375b65bc5f98 39,53-58,86
+app/state.blood
+  s_b67c6b5320ff80::t_374a9f886a2b15 129-135
+app/state_tests.blood
+  s_b67c6b5320ff80::t_6f95dc672194fd 7,145
+app/worker.blood
+  s_b67c6b5320ff80::t_65be8e478daac7 102-140
+app/worker_tests.blood
+  s_b67c6b5320ff80::t_d72543aa6af567 73-153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "af7ae1e331a0359f43992e5bdfaec48239da52c5f3c344e0d45d6bfda93996dc",
+  "prompts": {},
+  "sessions": {
+    "s_b67c6b5320ff80": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa8feeca-1b81-474b-a021-3c63c3604e2d",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
