@@ -1,0 +1,19 @@
+docs/ARCHITECTURE.md
+  s_e3f46b175a1b11::t_2a2f88f599608d 99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "126eee21bc215558d9b6c8ec62c05de4ef376b47e9db3206c7b3ce13567f6dd0",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
