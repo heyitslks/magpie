@@ -1,0 +1,21 @@
+app/desktop_mac.blood
+  s_e3f46b175a1b11::t_be104d55babaa0 33-38,91,97-100
+app/package.blood
+  s_e3f46b175a1b11::t_cc6e21f1689514 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ed238744edf19c988ad64732685e84bec70aa8035144b037a0923ba97098f75",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
