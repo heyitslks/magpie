@@ -1,0 +1,230 @@
+// Copyright the magpie contributors.
+// SPDX-License-Identifier: Apache-2.0
+
+/// The third security requirement in `docs/ASSURANCE.md`: whatever the log holds, an undo stays in
+/// the folder of the run, and a log that magpie cannot read moves nothing.
+namespace fuzz
+
+/// What can be on the disk before a run. A path that ends in `/` is a folder.
+priv const PATHS: [str; 20] = [
+    "a.png", "b.png", "c.JPG", "README", "png", "other", "jpg", "Other", "in/a.png", "in/README", "in/deep/a.png", "png/a.png",
+    "png/a (1).png", "x.tar.gz", ".hidden", "Mr. Smith", "a.con", "\u{e9}.\u{e9}", "empty/", "in/png/",
+]
+
+/// Every edit goes through the whole log, so this bounds the time that one input takes.
+priv const MAX_EDITS: u64 = 16
+
+priv struct Thing { name: str, kind: core.Kind, number: u64 }
+
+/// A disk and a log in memory.
+priv struct Disk {
+    root: str
+    slash: str
+    /// `PNG` and `png` are one name.
+    folds: bool
+    /// By path, and in small letters where the disk folds.
+    things: Map<str, Thing> = Map.new()
+    next: u64 = 1
+    log: Option<str> = .None
+    changes: u64 = 0
+    /// The folder that magpie has to stay in, and the first path outside it that it used.
+    fence: str = ""
+    outside: Option<str> = .None
+    /// The log got a line that a reader could take for two.
+    unsafe_line: bool = false
+}
+
+/// Runs one input: a byte for the kind of disk, a byte for how many files the run moves before the
+/// user stops it, a byte for the number of paths and one for each path, and then edits of the log
+/// and the disk.
+///
+/// The result is 1. If something traps, Blood returns 0 instead.
+@export("magpie_fuzz_undo")
+pub fn run_input(input: [u8]) -> i32 {
+    if input.len() < 3 { return 1 }
+    let (root, slash) = if input[0] & 1 == 0 { ("/r", "/") } else { ("C:\\r", "\\") }
+    let d = Disk { root: root.clone(), slash: slash.clone(), folds: input[0] & 2 != 0, fence: root.clone() }
+    d.things.insert(d.key(root), Thing { name: "r", kind: .Folder, number: 0 })
+    let paths_end = std.num.min(3 + (input[2] % 16).to_u64(), input.len())
+    for b in input[3..paths_end] { d.put(PATHS[b.to_u64() % PATHS.len()]) }
+    let before = d.tree()
+
+    let shared = std.sync.Shared.new_mutex<Disk>(move d)
+    provide { Files.InMemory(shared), Log.InMemory(shared) } {
+        let .Ok(plan) = (try core.plan(root, input[0] & 4 != 0, { _ => true })) else { assert false; return 1 }
+        let limit = input[1].to_u64()
+        assert (try core.sort(plan, 1_700_000_000, { done => done < limit || limit == 0 })) is .Ok(_)
+        let edited = false
+        let at = paths_end
+        for _ in 0..MAX_EDITS {
+            if at + 4 > input.len() { break }
+            let rest = input[at + 4..]
+            shared.with_mutex<Disk, ()>({ mut d => d.edit(input[at], input[at + 1].to_u64() << 8 | input[at + 2].to_u64(), input[at + 3], rest) })
+            edited = true
+            at += 4
+        }
+        check(shared, edited, before)
+    }
+    std.sync.Shared.release_mutex(move shared)
+    1
+}
+
+/// Undoes what the log says, and checks what that did.
+priv fn check(shared: std.sync.Shared<std.sync.Mutex<Disk>>, edited: bool, before: Vec<str>) needs { core.Files, core.Log } {
+    let known = try core.last_run()
+    let readable = known is .Ok(_)
+    // An undo has no other folder to go by than the one that the log names.
+    if known is .Ok(.Some(run)) { shared.with_mutex<Disk, ()>({ mut d => d.fence = run.root.clone() }) }
+    let changes = shared.with_mutex<Disk, u64>({ mut d => d.changes })
+    let report = try core.undo({ _, _ => true })
+    // The log in memory never fails, so only its text can be a reason to stop.
+    assert report is .Ok(_) == readable
+    assert (try core.last_run()) is .Ok(_) == readable
+    shared.with_mutex<Disk, ()>({ mut d =>
+        assert d.outside == .None
+        assert !d.unsafe_line
+        assert readable || d.changes == changes
+        if !edited { assert d.tree() == before }
+    })
+}
+
+priv fn Disk.key(d: Disk, path: str) -> str {
+    let plain = path.replace("\\", "/")
+    if d.folds { std.text.lower(plain) } else { plain }
+}
+
+priv fn Disk.above(d: Disk, path: str) -> str {
+    let key = d.key(path)
+    key[..std.text.rfind(key, "/") ?? 0].clone()
+}
+
+/// Puts something at a path below the root, and the folders on the way to it.
+priv fn Disk.put(mut d: Disk, path: str) {
+    let parts = std.text.split(path, "/")
+    let full = d.root.clone()
+    for i in 0..parts.len() {
+        if parts[i] == "" { return }
+        full = "$full${d.slash}${parts[i]}"
+        let key = d.key(full)
+        match d.things.get_cloned(key) {
+            .Some(there) => if !(there.kind is .Folder) { return },
+            .None => {
+                d.things.insert(key, Thing { name: parts[i].clone(), kind: if i + 1 < parts.len() { .Folder } else { .File }, number: d.next })
+                d.next += 1
+            },
+        }
+    }
+}
+
+/// Everything on the disk, and what it really is.
+priv fn Disk.tree(d: Disk) -> Vec<str> {
+    let out: Vec<str> = []
+    // A folder that a run removed and an undo made again is as good as the old one.
+    for (path, thing) in d.things.entries() { out.push(if thing.kind is .Folder { "$path/" } else { "$path ${thing.name} ${thing.number}" }) }
+    out.sort()
+    out
+}
+
+/// One thing that a crash, another program or a person can do between a run and its undo.
+priv fn Disk.edit(mut d: Disk, what: u8, place: u64, byte: u8, rest: [u8]) {
+    let bytes = std.bytes.of_str(d.log ?? "")
+    let at = place % (bytes.len() + 1)
+    let old = std.text.split(d.log ?? "", "\n")
+    let line = place % old.len()
+    match what % 8 {
+        0 => bytes.truncate(at),
+        1 => if at < bytes.len() { bytes[at] = byte },
+        2 => bytes.insert(at, byte) ?? (),
+        3 => { let _ = try old.remove(line); bytes = std.bytes.of_str(std.text.join(old, "\n")) },
+        4 => { old.insert(line, old[byte.to_u64() % old.len()].clone()) ?? (); bytes = std.bytes.of_str(std.text.join(old, "\n")) },
+        5 => bytes = rest.to_vec(),
+        6 => { d.put(PATHS[byte.to_u64() % PATHS.len()]); return },
+        _ => {
+            let paths = [path.clone() for (path, thing) in d.things.entries() if thing.kind is .File]
+            if paths.len() > 0 { let _ = d.things.remove(paths[place % paths.len()]) }
+            return
+        },
+    }
+    // The program that reads the log takes only valid text.
+    d.log = .Some(std.text.from_utf8_lossy(bytes))
+}
+
+/// Notes a path that leads out of the folder of the run, and gives its key.
+priv fn Disk.reach(mut d: Disk, path: str) -> str {
+    let fence = d.key(d.fence)
+    let key = d.key(path)
+    let below = if fence.ends_with("/") { fence.clone() } else { "$fence/" }
+    let inside = key.starts_with(below)
+    let names = if inside { std.text.split(key[below.len()..].clone(), "/") } else { Vec.new<str>() }
+    if key != fence && (!inside || names.any({ name => name == "" || name == "." || name == ".." })) && d.outside is .None { d.outside = .Some(path.clone()) }
+    key
+}
+
+priv fn Disk.list(mut d: Disk, folder: str) -> core.Listing fails { core.Refused } {
+    let key = d.reach(folder)
+    let .Some(there) = d.things.get_cloned(key) else { fail .Gone }
+    if !(there.kind is .Folder) { fail .Denied }
+    let entries: Vec<core.Entry> = []
+    for (path, thing) in d.things.entries() { if path != key && d.above(path) == key { entries.push(core.Entry { name: thing.name.clone(), kind: thing.kind }) } }
+    core.Listing { entries }
+}
+
+priv fn Disk.identity(mut d: Disk, path: str) -> core.Identity fails { core.Refused } {
+    let key = d.reach(path)
+    let .Some(there) = d.things.get_cloned(key) else { fail .Gone }
+    core.Identity { volume: 1, low: there.number }
+}
+
+priv fn Disk.move_new(mut d: Disk, from: str, to: str) fails { core.Refused } {
+    let (old, new) = (d.reach(from), d.reach(to))
+    let up = d.above(to)
+    if d.things.contains(new) { fail .Taken }
+    if !d.things.contains(old) || !d.things.contains(up) { fail .Gone }
+    let .Some(thing) = d.things.remove(old) else { fail .Gone }
+    d.things.insert(new, Thing { name: name_in(to), ..thing })
+    d.changes += 1
+}
+
+priv fn Disk.make_folder(mut d: Disk, path: str) fails { core.Refused } {
+    let key = d.reach(path)
+    if d.things.contains(key) { fail .Taken }
+    if !d.things.contains(d.above(path)) { fail .Gone }
+    d.things.insert(key, Thing { name: name_in(path), kind: .Folder, number: d.next })
+    d.next += 1
+    d.changes += 1
+}
+
+priv fn Disk.remove_folder(mut d: Disk, path: str) fails { core.Refused } {
+    let key = d.reach(path)
+    let .Some(there) = d.things.get_cloned(key) else { fail .Gone }
+    if !(there.kind is .Folder) { fail .Denied }
+    for (other, _) in d.things.entries() { if other.starts_with("$key/") { fail .NotEmpty } }
+    let _ = d.things.remove(key)
+    d.changes += 1
+}
+
+/// The last name of a path.
+priv fn name_in(path: str) -> str {
+    let plain = path.replace("\\", "/")
+    plain[(std.text.rfind(plain, "/") ?? 0) + 1..].clone()
+}
+
+priv layer Files.InMemory(disk: std.sync.Shared<std.sync.Mutex<Disk>>): core.Files {
+    fn list(folder: str) -> core.Listing fails { core.Refused } { disk.with_mutex<Disk, Result<core.Listing, core.Refused>>({ mut d => try d.list(folder) })? }
+    fn identity(path: str) -> core.Identity fails { core.Refused } { disk.with_mutex<Disk, Result<core.Identity, core.Refused>>({ mut d => try d.identity(path) })? }
+    fn move_new(from: str, to: str) fails { core.Refused } { disk.with_mutex<Disk, Result<(), core.Refused>>({ mut d => try d.move_new(from, to) })? }
+    fn make_folder(path: str) fails { core.Refused } { disk.with_mutex<Disk, Result<(), core.Refused>>({ mut d => try d.make_folder(path) })? }
+    fn remove_folder(path: str) fails { core.Refused } { disk.with_mutex<Disk, Result<(), core.Refused>>({ mut d => try d.remove_folder(path) })? }
+}
+
+priv layer Log.InMemory(disk: std.sync.Shared<std.sync.Mutex<Disk>>): core.Log {
+    fn read() -> Option<str> fails { core.LogFailed } { disk.with_mutex<Disk, Option<str>>({ mut d => d.log.clone() }) }
+    fn start() fails { core.LogFailed } { disk.with_mutex<Disk, ()>({ mut d => d.log = .Some("") }) }
+    fn add(line: str) fails { core.LogFailed } {
+        disk.with_mutex<Disk, ()>({ mut d =>
+            for c in line.chars() { if c < ' ' { d.unsafe_line = true } }
+            d.log = .Some("${d.log ?? ""}$line\n")
+        })
+    }
+    fn clear() fails { core.LogFailed } { disk.with_mutex<Disk, ()>({ mut d => d.log = .None }) }
+}
