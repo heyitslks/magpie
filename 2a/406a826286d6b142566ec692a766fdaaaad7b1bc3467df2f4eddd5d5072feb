@@ -1,0 +1,19 @@
+app/disk_windows.blood
+  s_cade75387dbc6c::t_e7b7e3a15a7457 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2a406a826286d6b142566ec692a766fdaaaad7b1bc3467df2f4eddd5d5072feb",
+  "prompts": {},
+  "sessions": {
+    "s_cade75387dbc6c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-aa2065eeca9f38185",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}

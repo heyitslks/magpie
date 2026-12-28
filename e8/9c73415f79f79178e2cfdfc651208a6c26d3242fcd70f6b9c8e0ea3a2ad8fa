@@ -1,0 +1,31 @@
+app/desktop_linux.blood
+  s_e3f46b175a1b11::t_2654a497f83641 1-355
+app/desktop_mac.blood
+  s_e3f46b175a1b11::t_3054adcb0575e6 1-106
+app/desktop_tests.blood
+  s_e3f46b175a1b11::t_c6d1b1b6dfbe32 1-46
+app/desktop_windows.blood
+  s_e3f46b175a1b11::t_26577eaf0c5932 1-35
+app/dialog_windows.c
+  s_e3f46b175a1b11::t_80c8bacbfe85f0 1-45
+app/machine.blood
+  s_e3f46b175a1b11::t_e2fd114f1559cc 1-35
+app/package.blood
+  s_e3f46b175a1b11::t_376d6540a6abf5 18-25,27-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e89c73415f79f79178e2cfdfc651208a6c26d3242fcd70f6b9c8e0ea3a2ad8fa",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
