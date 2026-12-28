@@ -1,0 +1,21 @@
+.github/workflows/ci.yml
+  s_e3f46b175a1b11::t_c9b3d384a8a050 11
+.github/workflows/codeql.yml
+  s_e3f46b175a1b11::t_1017124f32a59a 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "96cf6dceeb6cc5d556df27f7459da4e5dff079ac09322d7ad4b209875fb88269",
+  "prompts": {},
+  "sessions": {
+    "s_e3f46b175a1b11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "926190fb-5932-470c-9353-85c611cf9615",
+        "model": "unknown"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
