@@ -83,8 +83,11 @@ priv fn check(shared: std.sync.Shared<std.sync.Mutex<Disk>>, edited: bool, befor
     })
 }
 
+/// `path` with `/` between its names. Where a path starts with `/`, a name can hold a backslash.
+priv fn with_slashes(path: str) -> str { if path.starts_with("/") { path.clone() } else { path.replace("\\", "/") } }
+
 priv fn Disk.key(d: Disk, path: str) -> str {
-    let plain = path.replace("\\", "/")
+    let plain = with_slashes(path)
     if d.folds { std.text.lower(plain) } else { plain }
 }
 
@@ -194,7 +197,7 @@ priv fn Disk.remove_folder(mut d: Disk, path: str) fails { core.Refused } {
 }
 
 priv fn name_in(path: str) -> str {
-    let plain = path.replace("\\", "/")
+    let plain = with_slashes(path)
     plain[(std.text.rfind(plain, "/") ?? 0) + 1..].clone()
 }
 
