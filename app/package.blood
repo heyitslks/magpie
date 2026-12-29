@@ -1,7 +1,7 @@
 /// The program: the disk, the desktop, and the window.
 Package {
     name: "magpie"
-    version: "0.1.0" // x-release-please-version
+    version: "0.1.1" // x-release-please-version
     entry: "magpie.main"
     caps: [.Env, .Fs, .Scheduler, .Stdio, .Clock]
     test_caps: [.Process]
