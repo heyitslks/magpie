@@ -56,22 +56,40 @@ fn build(platform: str, out: str) needs { std.sys.Fs, std.sys.Env, std.sys.Proce
     if p.system is .Windows && !read("app/package.blood")?.contains("icon: \"") {
         fail Stop { why: "app/package.blood names no icon, so Windows would show magpie.exe without one" }
     }
-    let command = std.sys.command("blood")
-    command.args = ["build", "app", "--release", "--target", p.target.clone(), "-o", program.clone()]
-    // Settings that change the binary. Without the first, Blood builds for the machines of recent
-    // years: for AVX2, and for ARMv8.2 on Linux.
-    let variables: Vec<str> = ["BLOOD_CPU=generic", "MACOSX_DEPLOYMENT_TARGET=$OLDEST_MACOS"]
-    for name in PASSED { if std.sys.Env.var_non_empty(name) is .Some(value) { variables.push("$name=$value") } }
-    command.env = .Some(variables)
-    match (try std.sys.Process.run_status(command)) {
-        .Ok(output) => if !(output.status is .Code { code: 0 }) {
-            fail Stop { why: "blood build: ${output.status}\n${output.stdout}${output.stderr}" }
-        },
-        .Err(e) => fail Stop { why: "cannot run blood: ${e.kind}" },
-    }
+    in_folder { folder =>
+        let command = std.sys.command("blood")
+        command.args = ["build", "app", "--release", "--target", p.target.clone(), "-o", program.clone()]
+        // Settings that change the binary. Without the first, Blood builds for the machines of recent
+        // years: for AVX2, and for ARMv8.2 on Linux.
+        let variables: Vec<str> = ["BLOOD_CPU=generic", "MACOSX_DEPLOYMENT_TARGET=$OLDEST_MACOS"]
+        for name in PASSED { if std.sys.Env.var_non_empty(name) is .Some(value) { variables.push("$name=$value") } }
+        if p.system is .Mac {
+            variables.retain({ v => !v.starts_with("BLOOD_CC=") })
+            variables.push("BLOOD_CC=${steady_clang(folder)?}")
+        }
+        command.env = .Some(variables)
+        match (try std.sys.Process.run_status(command)) {
+            .Ok(output) => if !(output.status is .Code { code: 0 }) {
+                fail Stop { why: "blood build: ${output.status}\n${output.stdout}${output.stderr}" }
+            },
+            .Err(e) => fail Stop { why: "cannot run blood: ${e.kind}" },
+        }
+    }?
     inspect(p, load(program)?)?
     if p.system is .Mac { sign("$out/Magpie.app")? }
     say("built $program for $platform")
+}
+
+/// Makes a script in `folder` that runs clang with an option for Apple's linker, and gives its path.
+///
+/// Without the option, the program gets two entries for `objc_msgSend`, and the linker uses one or
+/// the other by chance, so that two builds can differ. Blood takes no such option from a package.
+priv fn steady_clang(folder: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Stop } {
+    let script = "$folder/clang"
+    let clang = std.sys.Env.var_non_empty("BLOOD_CC") ?? "clang"
+    save(script, "#!/bin/sh\nexec \"$clang\" -Wno-unused-command-line-argument -Wl,-objc_stubs_small \"$$@\"\n")?
+    let _ = run("chmod", ["+x", script.clone()])?
+    script
 }
 
 fn inspect(p: Platform, program: [u8]) fails { Stop } {
