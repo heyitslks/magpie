@@ -110,8 +110,8 @@ priv fn footer(mut v: ui.View<Msg>, p: Paint, s: State, f: Footer) {
 
 pub fn window(s: State, top: f32, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     let kind: ui.app.WindowKind = .Standard {
-        initial_size: ui.app.Size { w: 480.0, h: 640.0 + top }
-        min: .Some(ui.app.Size { w: 400.0, h: 420.0 + top })
+        initial_size: ui.Size { w: 480.0, h: 640.0 + top }
+        min: .Some(ui.Size { w: 400.0, h: 420.0 + top })
     }
     sh.window_with(ui.app.MAIN, "magpie", ui.app.WindowSpec { kind, theme: s.look.theme() })
     sh.on_change { _info => .Resized }

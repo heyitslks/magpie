@@ -347,7 +347,8 @@ test "a whole drive is a folder like any other" {
             if e.kind is .Folder && (try core.Files.identity("$root${e.name}")) is .Ok(id) && id.volume == ids[0].volume { ids.push(id) }
         }
         assert entries.any({ e => e.kind is .Folder })
-        assert ids.all({ id => ids.filter({ other => other == id }).len() == 1 })
+        let listed = ids.clone()
+        assert listed.all({ id => ids.filter({ other => other == id }).len() == 1 })
     }
 }
 
