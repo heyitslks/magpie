@@ -1,0 +1,36 @@
+CONTRIBUTING.md
+  s_a056d1d5ff4d69::t_b2a3776d560dbf 49
+  s_a056d1d5ff4d69::t_a0cef70a34d1ba 81
+app/disk_tests.blood
+  s_a056d1d5ff4d69::t_fe256e8f6284bf 350-351
+app/view_tests.blood
+  s_a056d1d5ff4d69::t_45708d8e4c3ef7 76
+  s_a056d1d5ff4d69::t_081f4233060b2e 88
+  s_a056d1d5ff4d69::t_50329195f9d390 155
+  s_a056d1d5ff4d69::t_9ec6400baa445b 108
+.github/actions/blood/action.yml
+  s_a056d1d5ff4d69::t_652e40c92314d4 18,23-26
+  s_a056d1d5ff4d69::t_7b1b88619f39ab 45
+THIRD_PARTY_NOTICES
+  s_a056d1d5ff4d69::t_c8ebe2a11a6263 20,46,61,132,134-147,150-151,160-181,183-186,188,281-283,291-292,626
+package.lock
+  s_a056d1d5ff4d69::t_d463ea05f49676 7-8,15-17,24-25,32-33,40-41,48-50,57-59,69-71,80-81,88-89,96-97,104-105,113-115,122-124,132-134
+workspace.blood
+  s_a056d1d5ff4d69::t_6113651a6b0017 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6b687022fd2598a8c1389f85ab7fe87e7ab049085874f470dc9f79defcc75acd",
+  "prompts": {},
+  "sessions": {
+    "s_a056d1d5ff4d69": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "bfd3557a-4e65-424e-a664-4b5e1e91ba03",
+        "model": "headless"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
