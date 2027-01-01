@@ -46,7 +46,7 @@ A pull request is merged only when it meets all of these requirements:
 
 ### Coding standards
 
-Blood code follows the [Blood style guide](https://github.com/anomalyco/blood/blob/v0.0.25/docs/style.md). These rules are for this repository:
+Blood code follows the [Blood style guide](https://github.com/anomalyco/blood/blob/v0.0.30/docs/style.md). These rules are for this repository:
 
 - Code that decides something belongs in `core`. `app` only connects `core` to the machine and draws the window.
 - A function says what it needs and how it fails in its signature. Do not catch a failure to hide it.
@@ -78,7 +78,7 @@ magpie has one maintainer, so the maintainer's own changes get no review by a se
 
 ### Set up your machine
 
-You need [Blood](https://blood-lang.org/) 0.0.25 on every system.
+You need [Blood](https://blood-lang.org/) 0.0.30 on every system.
 
 On macOS, you also need the Xcode Command Line Tools.
 
