@@ -1,0 +1,26 @@
+app/log_file.blood
+  s_8bb515a46f3383::t_8ecde68a85ae52 129
+  s_8bb515a46f3383::t_7d5a64be0921f0 91,94-96
+  s_8bb515a46f3383::t_f8bee20e3cb703 128,131-133
+  s_8bb515a46f3383::t_ec4e361183fdb1 89,92-93
+  s_8bb515a46f3383::t_4d040a6d52111d 122
+  s_8bb515a46f3383::t_6ff0ddf5fb3922 90
+  s_8bb515a46f3383::t_04e6618f85d1a3 130
+  s_8bb515a46f3383::t_d2fe3a5af68b78 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1165ec4ce357b0e5d03be87e462f1e04f23743fd9f4db9ae88e34297d19cb034",
+  "prompts": {},
+  "sessions": {
+    "s_8bb515a46f3383": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "3a3911e7-cf05-4c09-b163-1517b64b4ee7",
+        "model": "headless"
+      },
+      "human_author": "Lukas Marquardt <hello@lukasmarquardt.com>"
+    }
+  }
+}
