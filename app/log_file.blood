@@ -16,7 +16,7 @@ namespace magpie
 /// new places. Everything before is there, and the log of an earlier run never comes back.
 ///
 /// `add` fails with `Gone` if there is no log, so that nothing moves that could not be undone.
-pub layer Log.Live: core.Log needs { std.sys.Env, std.os.Libc } {
+pub layer Log.Live: core.Log needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
     let path: Option<str> = log_path()
     let state: std.sync.Mutex<LogFiles> = std.sync.Mutex.new(LogFiles { lock: .None, log: .None })
     defer close_log(move state)
@@ -86,14 +86,14 @@ priv fn known(path: Option<str>) -> str fails { std.os.Errno } {
     path.clone() ?? fail std.os.Errno { code: std.os.ENOENT }
 }
 
-priv fn read_log(path: str) -> Option<str> needs { std.os.Libc } fails { std.os.Errno } {
-    let bytes = std.bytes.Bytes.new()
-    try { std.os.read_file(path, mut bytes)? } catch {
-        std.os.Errno { code } if code == std.os.ENOENT => return .None
-        _ => ?
-    }
-    // No error of the system: magpie did not write this file. `core` has the same number for that.
-    .Some(bytes.into_str() catch { std.Malformed { .. } => fail std.os.Errno { code: 0 } })
+priv fn read_log(path: str) -> Option<str> needs { std.sys.Fs } fails { std.os.Errno } {
+    // The function of `std.os` for this costs `std.Unsafe` on Windows, which no `main` can provide.
+    .Some(try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { kind, .. } if kind is .NotFound => return .None
+        std.sys.IoError { kind, .. } => fail std.os.Errno { code: code_of(kind) }
+        // No error of the system: magpie did not write this file. `core` has the same number for that.
+        std.Malformed { .. } => fail std.os.Errno { code: 0 }
+    })
 }
 
 /// Makes sure that no other magpie writes the log. The lock is on a file of its own, which stays
@@ -119,13 +119,18 @@ priv fn start_log(mut files: LogFiles, path: str) needs { std.os.Libc } fails { 
     std.os.sync_dir(above(path)?)?
 }
 
-priv fn add_line(mut files: LogFiles, path: str, line: str) needs { std.os.Libc } fails { std.os.Errno } {
+priv fn add_line(mut files: LogFiles, path: str, line: str) needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
     lock_log(mut files, path)?
     // An open log can be written even after someone has deleted it.
     let _ = std.os.lstat(path)?
     if files.log is .None { hold(mut files.log, .Some(std.os.open(path, std.os.O_WRONLY | std.os.O_APPEND, 0)?)) }
     let text = "$line\n"
-    if files.log is .Some(fd) { std.os.write_all(fd, text)? }
+    if files.log is .Some(fd) {
+        // The function of `std.os` for this costs `std.Unsafe` on Windows, which no `main` can provide.
+        try { std.sys.Fs.write_all(fd, text)? } catch {
+            std.sys.IoError { kind, .. } => fail std.os.Errno { code: code_of(kind) }
+        }
+    }
     files.unsafe_bytes += text.len
     // To wait for the disk after every line would take longer than the moves.
     if files.unsafe_bytes < 32768 { return }
